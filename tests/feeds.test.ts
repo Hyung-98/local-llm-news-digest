@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { canonicalUrl, FEEDS, parseFeed } from '../supabase/functions/_shared/feeds.ts'
+import { canonicalUrl, clip, FEEDS, parseFeed } from '../supabase/functions/_shared/feeds.ts'
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.xml`, import.meta.url), 'utf8')
 const techcrunchXml = fixture('techcrunch')
@@ -99,5 +99,20 @@ describe('parseFeed', () => {
       mit: 'https://www.technologyreview.com/topic/artificial-intelligence/feed',
       openai: 'https://openai.com/news/rss.xml',
     })
+  })
+})
+
+describe('clip', () => {
+  test('짝을 이룬 문자를 반으로 자르지 않는다', () => {
+    expect(clip('abc', 8)).toBe('abc')
+    expect(clip('abcd', 2)).toBe('ab')
+    expect(clip('a😀b', 2)).toBe('a')
+    expect(clip('a😀b', 3)).toBe('a😀')
+    expect(clip('a\udc00b', 8)).toBe('ab')
+  })
+
+  test('피드 글을 자를 때도 적용한다', () => {
+    const [item] = parseFeed('mit', rss(itemXml({ description: `${'a'.repeat(7999)}😀` })))
+    expect(item.text).toBe('a'.repeat(7999))
   })
 })

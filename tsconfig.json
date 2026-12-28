@@ -5,6 +5,7 @@
     "strict": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
     "types": ["node"]
   },
   "include": ["worker", "tests", "supabase/functions/_shared", "supabase/functions/collect/collect.ts"]

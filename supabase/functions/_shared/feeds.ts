@@ -66,6 +66,11 @@ export function canonicalUrl(raw: string): string | null {
   return url.href
 }
 
+// slice는 이모지 같은 짝 문자를 반으로 가를 수 있고, 짝 잃은 문자는 DB 저장에 실패한다.
+export function clip(text: string, max: number): string {
+  return text.slice(0, max).replace(/\p{Cs}/gu, '')
+}
+
 // Edge Function CPU 한도(2초) 때문에 해석하기 전에 잘라낸다.
 function truncateFeed(xml: string): string {
   const closing = '</item>'
@@ -100,7 +105,7 @@ export function parseFeed(source: Source, xml: string): FeedItem[] {
       source,
       url,
       title,
-      text: (plainText(item['content:encoded']) || plainText(item.description)).slice(0, MAX_TEXT),
+      text: clip(plainText(item['content:encoded']) || plainText(item.description), MAX_TEXT),
       publishedAt,
       // OpenAI는 날짜만 아는 글에 00:00 UTC를 찍는다.
       hasTime: !(source === 'openai' && publishedAt.endsWith('T00:00:00.000Z')),
