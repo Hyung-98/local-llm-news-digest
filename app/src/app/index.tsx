@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { AppState, RefreshControl, SectionList, StyleSheet, View } from 'react-native'
+import { AppState, Platform, Pressable, RefreshControl, SectionList, StyleSheet, View } from 'react-native'
 import { useRouter } from 'expo-router'
 import { AppText } from '@/components/app-text'
 import { FullScreenMessage, LoadError, Loading } from '@/components/load-state'
@@ -52,7 +52,20 @@ export default function HomeScreen() {
       }
       ListHeaderComponent={
         <View style={styles.header}>
-          <AppText color="secondary" style={styles.updated}>{headerLabel(status, today, now)}</AppText>
+          <View style={styles.top}>
+            <AppText color="secondary" style={styles.updated}>{headerLabel(status, today, now)}</AppText>
+            {/* 웹에는 당겨서 새로고침이 없다. */}
+            {Platform.OS === 'web' && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={loading}
+                onPress={refresh}
+                style={({ pressed }) => [styles.refresh, (pressed || loading) && styles.dimmed]}
+              >
+                <AppText color="accent" style={styles.refreshText}>새로고침</AppText>
+              </Pressable>
+            )}
+          </View>
           {error && <LoadError error={error} onRetry={refresh} />}
           {notices.map((banner) => <StatusBanner key={banner.kind} banner={banner} />)}
         </View>
@@ -79,7 +92,11 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   content: { paddingBottom: 32 },
   header: { paddingHorizontal: 32, paddingTop: 4, gap: 8 },
+  top: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' },
   updated: { fontSize: 13, lineHeight: 18 },
+  refresh: { minHeight: 44, minWidth: 44, justifyContent: 'center' },
+  refreshText: { fontSize: 15, lineHeight: 21, fontWeight: '600' },
+  dimmed: { opacity: 0.5 },
   day: { fontSize: 20, lineHeight: 26, fontWeight: '700', paddingHorizontal: 32, paddingTop: 24, paddingBottom: 8 },
   empty: { fontSize: 15, lineHeight: 21, paddingHorizontal: 32, paddingTop: 24 },
 })

@@ -17,6 +17,16 @@ TechCrunch, MIT Technology Review, OpenAI의 AI 소식을 한국어 3줄로 요�
 cd app && npm install && npx expo start
 ```
 
+## iPhone에서 쓰기
+
+앱의 웹 버전을 Vercel에 올리고 홈 화면에 추가해 쓴다. 설정은 `app/vercel.json`에 있다.
+
+1. Vercel에서 이 저장소를 가져오고 Root Directory를 `app`으로 정한다.
+2. 환경 변수 `EXPO_PUBLIC_SUPABASE_URL`과 `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`를 넣고 배포한다. 값을 바꾸면 다시 배포해야 반영된다.
+3. iPhone의 Safari로 배포 주소를 열고 공유 → 홈 화면에 추가를 누른다.
+
+`main`에 push하면 자동으로 다시 배포된다. 주소를 아는 사람은 요약을 볼 수 있다. 검색 엔진에는 나오지 않게 요청해 두었다.
+
 ## 테스트
 
 ```sh

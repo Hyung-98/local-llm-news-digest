@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { Platform, Pressable, ScrollView, StyleSheet, View, type PressableProps } from 'react-native'
 import { useLocalSearchParams } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { AppText } from '@/components/app-text'
@@ -89,8 +89,7 @@ function Originals({ links, heading }: { links: Link[]; heading: string }) {
             </>
           )}
           <Pressable
-            accessibilityRole="button"
-            onPress={() => open(link.url)}
+            {...(Platform.OS === 'web' ? webLink(link.url) : { accessibilityRole: 'button', onPress: () => open(link.url) })}
             style={({ pressed }) => [styles.button, { backgroundColor: pressed ? theme.pressed : theme.fill }]}
           >
             <AppText color="accent" style={styles.buttonText}>{`${SOURCE_NAME[link.source]} 원문 보기`}</AppText>
@@ -102,6 +101,12 @@ function Originals({ links, heading }: { links: Link[]; heading: string }) {
       ))}
     </View>
   )
+}
+
+// 웹에서는 진짜 링크로 만든다. window.open과 달리 팝업 차단에 걸리지 않고, 길게 눌러 공유할 수도 있다.
+// href는 react-native-web만 아는 속성이라 React Native 타입에는 없다.
+function webLink(href: string): PressableProps {
+  return { accessibilityRole: 'link', href, hrefAttrs: { target: '_blank', rel: 'noopener noreferrer' } } as PressableProps
 }
 
 const styles = StyleSheet.create({
