@@ -1,103 +1,96 @@
 # AI 뉴스
 
-AI 매체 9곳의 새 글을 한국어 3줄로 요약해 매일 아침 5분 안에 훑어보는 개인용 앱이다.
-글은 **뉴스**와 **정보글** 탭으로 나뉜다. 로그인, 푸시 알림, 개인화 추천은 없다.
+해외 AI 매체 9곳의 새 글을 한국어 3줄로 요약해, 매일 아침 5분 안에 훑어보는 개인용 앱이다.
+요약은 클라우드 API가 아니라 **내 Mac에서 도는 로컬 LLM**이 한다.
 
-## 하루 흐름
+| 뉴스 목록 | 3줄 요약과 원문 | 정보글 (어두운 모드) |
+| :---: | :---: | :---: |
+| <img src="docs/images/news.png" width="260" alt="뉴스 탭의 소식 목록"> | <img src="docs/images/story.png" width="260" alt="소식 하나의 3줄 요약과 원문 링크"> | <img src="docs/images/info-dark.png" width="260" alt="어두운 모드의 정보글 탭"> |
 
-1. 매일 05:30(한국 시간)에 Supabase가 매체 9곳의 새 글을 모은다.
-2. Mac이 켜져 있으면 매시 0분과 30분에 Ollama가 글을 분류하고 요약한다. 자고 있었다면 깨어난 뒤에 한다.
-3. 앱은 최근 7일의 소식을 보여준다. 누르면 3줄 요약과 원문 링크가 나온다.
+화면 속 소식은 모두 지어낸 예시다. 실제 앱은 다른 매체의 기사를 요약하므로 주소를 공개하지 않는다.
 
-요약은 내 Mac에서 하므로 LLM API 키와 사용료가 없다.
+## 하는 일
 
-## 매체와 분류
+- 매일 05:30(한국 시간)에 RSS와 Atom 피드 9개에서 새 글을 모은다.
+- 새로 일어난 일은 **뉴스**, 사용법과 해설은 **정보글**로 나누고 서로 다른 지시문으로 요약한다.
+- 여러 매체가 같은 일을 다루면 한 소식으로 묶고 원문 링크를 모두 보여준다.
+- 하루에 뉴스 15건, 정보글 5건까지만 요약한다. 넘으면 오래된 글부터 건너뛴다.
 
-| 매체 | 분류 |
+로그인, 푸시 알림, 개인화 추천은 일부러 넣지 않았다.
+
+## 구조
+
+```mermaid
+flowchart LR
+  feeds["AI 매체 9곳<br/>RSS, Atom"]
+  subgraph supabase["Supabase"]
+    cron["pg_cron<br/>매일 05:30"] --> collect["Edge Function<br/>수집"]
+    collect -->|"새 글을 대기로 저장"| db[("Postgres<br/>RLS")]
+  end
+  subgraph mac["내 Mac"]
+    worker["Node.js worker<br/>30분마다"] <-->|"분류, 묶기, 요약"| ollama["Ollama<br/>gemma4:31b"]
+  end
+  app["Expo 앱<br/>iPhone 홈 화면"]
+  feeds --> collect
+  db <-->|"대기 글, 요약 (비밀 키)"| worker
+  db -->|"읽기만 (공개 키)"| app
+```
+
+수집은 서버가, 요약은 Mac이 맡는다. 피드에는 최근 글만 남기 때문에 Mac이 꺼져 있어도 서버가 목록을 먼저 확보하고, Mac은 켜진 뒤에 밀린 글을 처리한다.
+
+| 폴더 | 내용 |
 | --- | --- |
-| TechCrunch, MIT Technology Review, The Decoder, MarkTechPost | 글마다 판정 |
-| OpenAI, Google DeepMind, Mistral (공식 블로그) | 글마다 판정 |
-| Hugging Face, Simon Willison | 항상 정보글 |
+| `app/` | Expo(React Native), TypeScript. 웹으로 빌드해 Vercel에 올린다 |
+| `supabase/` | DB 구조와 권한, 수집 함수, 예약 |
+| `worker/` | 본문 추출, 분류, 같은 소식 묶기, 요약 |
+| `docs/` | [설계](docs/superpowers/specs/2026-12-28-ai-news-ko-design.md), [뉴스와 정보글 나누기](docs/superpowers/specs/2026-12-28-news-info-split-design.md), [결정과 남은 일](docs/decisions.md) |
 
-- 뉴스는 새로 일어난 일이다. 출시, 투자, 정책, 사고, 연구 발표가 들어간다.
-- 정보글은 사용법, 해설, 비교, 의견, 고객 사례다. 확실하지 않은 글은 매체의 기본 분류(위 7곳은 뉴스)를 따른다.
-- 여러 매체가 같은 일을 다루면 한 소식으로 묶고 원문 링크를 모두 보여준다. 뉴스와 정보글은 서로 묶지 않는다.
-- 하루에 뉴스 15건, 정보글 5건까지 요약한다. 넘으면 오래된 글부터 건너뛰며, 건너뛴 글은 앱에 나오지 않는다.
-- 새로 추가한 매체는 첫 수집 때 48시간 안에 나온 글만 요약한다.
+## 로컬 LLM을 고른 이유
 
-자세한 이유는 [설계 문서](docs/superpowers/specs/2026-12-28-news-info-split-design.md)에 있다.
+| | 로컬 LLM | 클라우드 API |
+| --- | --- | --- |
+| 비용 | 사용료 없음 | 이 정도 양이면 월 1달러 미만으로 추정 |
+| 비밀 키 | LLM 키가 필요 없음 | 서버에 보관해야 함 |
+| 실행 조건 | Mac이 켜져 있어야 함 | 언제나 가능 |
+| 품질 | 내 컴퓨터에서 도는 모델에 한정됨 | 더 큰 모델을 고를 수 있음 |
 
-## 폴더
+비용만 보면 차이가 작다. 로컬 LLM이 실제로 쓸 만한지 직접 확인하고 싶었고, 하루 최대 20건을 아침 전에만 끝내면 되는 일이라 느려도 괜찮았다.
+맞지 않으면 바꿀 수 있게 LLM 호출은 `worker/src/llm.ts` 한 곳에 모았다.
 
-| 폴더 | 하는 일 |
-| --- | --- |
-| `supabase/` | 매일 05:30(한국 시간)에 새 글을 모아 DB에 저장한다 |
-| `worker/` | 내 Mac에서 Ollama로 분류하고 요약한다. 설치는 [worker/README.md](worker/README.md) |
-| `app/` | Expo 앱. 목록, 상세, 원문 이동 |
-| `docs/` | 설계, 계획, [결정과 남은 일](docs/decisions.md) |
+모델은 실제 기사 10건을 요약시키고 원문과 대조해 골랐다. MacBook Pro(M4 Pro, 48GB)에서 잰 값이다.
 
-## 앱 실행
+| 모델 | 기사 하나에 걸린 평균 시간 | 형식에 맞은 요약 |
+| --- | ---: | ---: |
+| gemma4:12b | 9.0초 | 10/10 |
+| qwen3.8:27b | 16.9초 | 10/10 |
+| **gemma4:31b** (사용 중) | 24.3초 | 10/10 |
 
-`app/.env.example`을 `app/.env`로 복사하고 Supabase 주소와 공개 키(`sb_publishable_`)를 넣는다. 비밀 키는 넣지 않는다.
+## 로컬 LLM을 믿을 만하게 쓰려고 한 것
+
+- **형식을 강제하고 검사한다.** 답을 JSON 구조로 제한하고 zod로 다시 확인한다. 세 번 실패하면 지어내지 않고 "요약 실패"와 원문 링크를 보여준다.
+- **확실할 때만 믿는다.** 분류가 애매하면 매체의 기본 분류를 쓴다. 같은 소식인지 애매하면 묶지 않는다.
+- **원문과 대조해 고쳤다.** "유출됐을 수 있다"를 확정된 일처럼 쓰거나 회사의 주장을 사실처럼 쓰는 오류를 찾아 지시문에 규칙을 넣었다.
+- **판단할 근거를 준다.** OpenAI 글이 다른 회사 소식에 묶인 적이 있다. 모델이 본 앞 500자에 회사 이름이 없었다. 지시문 수정으로는 낫지 않았고, 발표한 곳과 본문을 더 보여주자 해결됐다.
+- **모델 문제와 기사 문제를 나눈다.** Ollama가 꺼져 있으면 실패로 세지 않고 멈췄다가 다음에 이어서 한다.
+
+요약이 틀릴 수 있으므로 모든 소식에 원문 링크를 둔다.
+
+## 보안
+
+- 앱에는 공개 키만 있고 읽기만 할 수 있다. 쓰기는 DB 권한과 RLS로 막고 테스트로 확인한다.
+- 비밀 키는 Supabase Vault와 Mac의 `.env`에만 둔다.
+- 기사 본문은 저장하지 않는다. 피드의 글도 요약하고 나면 지운다.
+
+## 실행과 테스트
+
+앱 실행, 배포, 매체 추가, 문제 해결은 [docs/operations.md](docs/operations.md)에, Mac의 요약 프로그램 설치는 [worker/README.md](worker/README.md)에 있다.
 
 ```sh
-cd app && npm install && npx expo start
-```
-
-## iPhone에서 쓰기
-
-앱의 웹 버전을 Vercel에 올리고 홈 화면에 추가해 쓴다. 설정은 `app/vercel.json`에 있다.
-
-1. Vercel에서 이 저장소를 가져오고 Root Directory를 `app`으로 정한다.
-2. 환경 변수 `EXPO_PUBLIC_SUPABASE_URL`과 `EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY`를 넣고 배포한다. 값을 바꾸면 다시 배포해야 반영된다.
-3. iPhone의 Safari로 배포 주소를 열고 공유 → 홈 화면에 추가를 누른다.
-
-`main`에 push하면 앱은 자동으로 다시 배포된다. 주소를 아는 사람은 요약을 볼 수 있다. 검색 엔진에는 나오지 않게 요청해 두었다.
-
-## 코드를 바꾼 뒤
-
-`main`에 push해서 자동으로 바뀌는 것은 앱뿐이다. 나머지는 바꾼 폴더에 따라 직접 반영한다.
-
-| 바꾼 곳 | 할 일 |
-| --- | --- |
-| `app/` | 없음. Vercel이 배포한다 |
-| `worker/`, `supabase/functions/_shared/` | Mac에서 `git pull && npm install`. 다음 자동 실행부터 쓴다 |
-| `supabase/functions/` | `collect` 함수를 다시 배포한다 |
-| `supabase/migrations/` | DB에 적용한다. 새 열을 쓰는 앱보다 **먼저** 해야 한다 |
-
-## 매체 추가
-
-1. `supabase/functions/_shared/feeds.ts`의 `Source`와 `FEEDS`에 넣는다. RSS와 Atom을 읽을 수 있다. 날짜만 찍는 매체는 `DATE_ONLY`에도 넣는다.
-2. `worker/src/classify.ts`의 `DEFAULT_KIND`에 기본 분류를 넣는다. 정보글만 올리는 매체는 `FIXED`에도 넣는다.
-3. `worker/src/dedupe.ts`의 `PUBLISHER`에 이름을 넣는다. 자기 소식만 올리는 회사 블로그일 때만 한다.
-4. `app/src/lib/news.ts`의 `Source`와 `app/src/lib/view-model.ts`의 `SOURCE_NAME`에 넣는다.
-5. `articles_source_check`에 새 매체를 더하는 migration을 만든다.
-6. Mac에서 `npm run try-split -- <모델>`로 분류와 요약을 확인한다.
-7. migration → `main`에 push → Mac에서 `git pull` → `collect` 배포 순서로 적용한다.
-
-## 테스트
-
-```sh
-npm test && npm run typecheck
+npm install && npm test && npm run typecheck
 ```
 
 ```sh
-cd app && npx jest && npx tsc --noEmit
+cd app && npm install && npx jest && npx tsc --noEmit
 ```
 
-## 문제가 생기면
-
-| 증상 | 확인할 것 |
-| --- | --- |
-| "아직 수집 전"이 계속 보인다 | Vault의 `project_url`(끝에 `/` 없음)과 `secret_key`(이름이 `default`인 비밀 키). 응답 코드는 아래 SQL로 본다 |
-| "수집이 멈췄습니다" | 무료 프로젝트는 7일간 활동이 적으면 멈출 수 있다. 대시보드에서 다시 켠다 |
-| "일부 매체를 읽지 못했습니다" | Edge Function `collect`의 로그. 다음 날 자동으로 다시 읽는다 |
-| "컴퓨터와 Ollama가 켜져 있는지 확인하세요" | Mac, Ollama, `worker/worker.log` |
-| 매체에는 있는 글이 앱에 없다 | 하루 한도를 넘었거나 다른 소식에 묶였을 수 있다. 소식을 열어 원문 링크를 본다 |
-| "요약 실패" | [worker/README.md](worker/README.md)의 재시도 SQL |
-
-```sql
-select id, status_code, error_msg, created from net._http_response order by id desc limit 5;
-```
-
-비밀 키를 바꾸면 Vault의 `secret_key`와 Mac의 `.env` 두 곳을 모두 고친다.
+테스트에 쓰는 피드 파일은 모두 지어낸 글이다.
