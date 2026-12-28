@@ -31,6 +31,7 @@ export async function run(d: {
   if (plan.skip.length > 0) await store.skip(plan.skip)
 
   for (const article of plan.process) {
+    await store.touch()
     const candidates = await store.candidates(article.collectedOn)
     const { text, basis } = await load(article.url, article.feedText)
     const input = { title: article.title, text }

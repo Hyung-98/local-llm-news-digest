@@ -137,4 +137,15 @@ describe('run', () => {
     await expect(go(m.store, model())).resolves.toEqual({ done: 0, attached: 0, failed: 0, stopped: false })
     expect(m.store.touch).toHaveBeenCalledOnce()
   })
+
+  test('긴 실행이 멈춘 것으로 보이지 않게 기사마다 먼저 touch한다', async () => {
+    const m = memory([article(1), article(2)])
+    const events: string[] = []
+    m.store.touch.mockImplementation(async () => { events.push('touch') })
+    await run({
+      store: m.store, gen: model(), model: 'm',
+      load: async (url) => { events.push(url); return load() },
+    })
+    expect(events).toEqual(['touch', 'touch', 'https://e.com/1', 'touch', 'https://e.com/2'])
+  })
 })

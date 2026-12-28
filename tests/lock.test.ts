@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
@@ -56,5 +56,32 @@ describe('acquireLock', () => {
     writeFileSync(path, '1')
     release()
     expect(readFileSync(path, 'utf8')).toBe('1')
+  })
+
+  const BOOT = Date.parse('2026-12-28T00:00:00Z')
+  const writtenAt = (file: string, at: number) => {
+    writeFileSync(file, String(process.pid))
+    utimesSync(file, new Date(at), new Date(at))
+  }
+
+  test('부팅 전에 만든 잠금은 같은 PID가 살아 있어도 무시한다', () => {
+    writtenAt(path, BOOT - 60_000)
+    expect(acquireLock(path, BOOT)).toBeTypeOf('function')
+    expect(readdirSync(dir)).toEqual(['.lock'])
+  })
+
+  test.each([
+    ['부팅 직후', BOOT + 3_000],
+    ['부팅 시각 계산 오차 안', BOOT - 3_000],
+  ])('%s에 만든 잠금은 유효하다', (_, at) => {
+    writtenAt(path, at)
+    expect(acquireLock(path, BOOT)).toBeNull()
+  })
+
+  test('부팅 전에 남은 넘겨받기 흔적도 무시한다', () => {
+    writtenAt(path, BOOT - 60_000)
+    writtenAt(`${path}.takeover`, BOOT - 60_000)
+    expect(acquireLock(path, BOOT)).toBeNull()
+    expect(acquireLock(path, BOOT)).toBeTypeOf('function')
   })
 })
