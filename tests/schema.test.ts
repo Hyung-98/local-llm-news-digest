@@ -3,7 +3,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, expect, test } from 'vitest'
 
 const migration = readFileSync(
-  new URL('../supabase/migrations/20261228000001_schema.sql', import.meta.url),
+  new URL('../supabase/migrations/20261228063329_schema.sql', import.meta.url),
   'utf8',
 )
 

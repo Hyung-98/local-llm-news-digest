@@ -8,7 +8,7 @@ import type { Generate } from '../worker/src/llm.ts'
 import { run } from '../worker/src/process.ts'
 import type { Store } from '../worker/src/store.ts'
 
-const migration = readFileSync(new URL('../supabase/migrations/20261228000001_schema.sql', import.meta.url), 'utf8')
+const migration = readFileSync(new URL('../supabase/migrations/20261228063329_schema.sql', import.meta.url), 'utf8')
 const NOW = new Date('2026-12-27T20:30:00Z')
 const HOUR = 60 * 60 * 1000
 
