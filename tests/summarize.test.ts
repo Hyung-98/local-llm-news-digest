@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest'
-import { LlmUnavailableError, type Generate } from '../worker/src/llm.ts'
-import { InvalidSummaryError, summarize, validateSummary, wrapArticle } from '../worker/src/summarize.ts'
+import { estimateTokens, LlmStalledError, LlmUnavailableError, PROMPT_TOKENS, type Generate } from '../worker/src/llm.ts'
+import { articleProbe, InvalidSummaryError, summarize, validateSummary, wrapArticle } from '../worker/src/summarize.ts'
 
 const ok = { titleKo: '구글, 새 모델 공개', lines: ['구글이 새 모델을 공개했다.', '속도가 두 배로 늘었다.', '비용 경쟁이 심해졌다.'] }
 const article = { title: 'Google ships a model', text: 'Google released a new model.' }
@@ -83,5 +83,25 @@ describe('wrapArticle', () => {
     expect(wrapped.match(/<\s*\/?\s*article/gi)).toEqual(['<article', '</article'])
     expect(wrapped.startsWith('<article>')).toBe(true)
     expect(wrapped.endsWith('</article>')).toBe(true)
+  })
+})
+
+describe('articleProbe', () => {
+  test('실제 기사만큼 긴 글로 요약을 한 번 시킨다', async () => {
+    const gen = vi.fn(async () => ({}))
+    await expect(articleProbe(gen)()).resolves.toBeUndefined()
+    expect(gen).toHaveBeenCalledOnce()
+    const [request] = gen.mock.calls[0] as unknown as [{ system: string; user: string }]
+    expect(request.system).toContain('요약한다')
+    expect(request.user.length).toBeGreaterThan(8000)
+    expect(estimateTokens(request.system + request.user)).toBeLessThanOrEqual(PROMPT_TOKENS)
+  })
+
+  test('형식이 틀린 답은 모델이 움직인다는 뜻이므로 넘어간다', async () => {
+    await expect(articleProbe(async () => { throw new SyntaxError('x') })()).resolves.toBeUndefined()
+  })
+
+  test('모델이 멈추면 던진다', async () => {
+    await expect(articleProbe(async () => { throw new LlmStalledError('멈춤') })()).rejects.toThrow('멈춤')
   })
 })

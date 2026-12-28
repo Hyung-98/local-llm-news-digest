@@ -94,3 +94,22 @@ export async function summarize(gen: Generate, a: { title: string; text: string 
     return attempt(`\n\n이전 응답은 형식이 틀렸다. ${error.message}. 형식을 지켜 다시 작성한다.`)
   }
 }
+
+const SAMPLE = {
+  title: 'A fictional town tests an AI bus planner',
+  text: Array.from({ length: 60 }, (_, i) =>
+    `On day ${i + 1} the fictional town ran its AI bus planner on ${i + 3} routes and compared it with the old timetable. `
+    + 'Drivers noted where the plan helped and where it did not.').join(' ').slice(0, 8000),
+}
+
+// 짧은 요청에는 답해도 기사에는 너무 느린 모델이 있어, 기사만큼 긴 지어낸 글로 확인한다. 답의 내용은 보지 않는다.
+export function articleProbe(gen: Generate): () => Promise<void> {
+  return async () => {
+    try {
+      const instructions = system('news')
+      await gen({ system: instructions, user: wrapArticle(SAMPLE, PROMPT_TOKENS - estimateTokens(instructions)), schema: SCHEMA })
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error
+    }
+  }
+}

@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest'
 import { LlmStalledError, LlmUnavailableError, type Generate } from '../worker/src/llm.ts'
 import { run } from '../worker/src/process.ts'
+import { articleProbe } from '../worker/src/summarize.ts'
 import type { Kind } from '../worker/src/classify.ts'
 import type { Candidate, PendingArticle, Store, Used } from '../worker/src/store.ts'
 
@@ -179,6 +180,19 @@ describe('run', () => {
     expect(result).toMatchObject({ failed: 0, stopped: true })
     expect(result.reason).toContain('HTTP 500')
     expect(result.reason).toContain('Ollama 연결 거부')
+    expect(m.store.addAttempt).not.toHaveBeenCalled()
+    expect([...m.pending.keys()]).toEqual([1, 2])
+  })
+
+  test('짧은 요청에만 답하는 느린 모델이면 시도 횟수를 늘리지 않고 멈춘다', async () => {
+    const m = memory([article(1, { attempts: 2 }), article(2)])
+    const slow: Generate = async (req) => {
+      if (req.user.length > 1000) throw new LlmStalledError('Ollama 응답 시간 초과')
+      return model()(req)
+    }
+    const long = async () => ({ text: TEXT.repeat(50), basis: 'body' as const })
+    const result = await go(m.store, slow, { load: long, probe: articleProbe(slow) })
+    expect(result).toMatchObject({ failed: 0, stopped: true })
     expect(m.store.addAttempt).not.toHaveBeenCalled()
     expect([...m.pending.keys()]).toEqual([1, 2])
   })

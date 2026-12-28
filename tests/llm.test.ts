@@ -74,6 +74,10 @@ describe('ollama', () => {
     await expect(call(reply(content))).rejects.toThrow(SyntaxError)
   })
 
+  test.each(['', ' \n'])('빈 응답은 모델이 멈춘 것으로 본다', async (content) => {
+    await expect(call(reply(content))).rejects.toThrow(LlmStalledError)
+  })
+
   test.each([
     ['연결 거부', () => Promise.reject(fetchFailed('ECONNREFUSED')), 'Ollama 연결 거부'],
     ['시간 초과', () => Promise.reject(new DOMException('timed out', 'TimeoutError')), 'Ollama 응답 시간 초과'],

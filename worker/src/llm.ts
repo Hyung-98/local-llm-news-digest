@@ -2,7 +2,7 @@ import { clip } from '../../supabase/functions/_shared/feeds.ts'
 
 // 모델을 쓸 수 없다. 연결 거부와 404(모델 없음)는 기사와 상관없으므로 시도 횟수에 넣지 않는다.
 export class LlmUnavailableError extends Error {}
-// 시간 초과, 5xx, 연결 끊김, 404가 아닌 4xx. 기사 탓인지 모델 탓인지 모르므로 ollamaProbe로 가린다.
+// 시간 초과, 5xx, 연결 끊김, 404가 아닌 4xx, 빈 응답. 기사 탓인지 모델 탓인지 모르므로 articleProbe로 가린다.
 export class LlmStalledError extends LlmUnavailableError {}
 
 export type Generate = (req: { system: string; user: string; schema: object }) => Promise<unknown>
@@ -92,8 +92,10 @@ async function chat(opts: OllamaOptions, req: ChatRequest): Promise<string> {
 export function ollama(opts: OllamaOptions): Generate {
   return async ({ system, user, schema }) => {
     const messages = [{ role: 'system', content: system }, { role: 'user', content: user }]
+    const content = await chat(opts, { messages, schema, numPredict: NUM_PREDICT, timeoutMs: TIMEOUT_MS })
+    if (!content.trim()) throw new LlmStalledError('Ollama가 빈 응답을 보냈다')
     // num_predict에서 잘린 응답은 여기서 SyntaxError가 되어 다시 시도된다.
-    return JSON.parse(await chat(opts, { messages, schema, numPredict: NUM_PREDICT, timeoutMs: TIMEOUT_MS }))
+    return JSON.parse(content)
   }
 }
 

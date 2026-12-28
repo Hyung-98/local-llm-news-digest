@@ -1,9 +1,10 @@
 import { fileURLToPath } from 'node:url'
 import { loadText } from './extract.ts'
-import { ollama, ollamaProbe } from './llm.ts'
+import { ollama } from './llm.ts'
 import { acquireLock } from './lock.ts'
 import { run } from './process.ts'
 import { supabaseStore } from './store.ts'
+import { articleProbe } from './summarize.ts'
 import { retryOnNetworkError, waitForOllama } from './wait.ts'
 
 // WORKER_TEST_… 는 tests/main.test.ts에서만 쓴다.
@@ -51,12 +52,13 @@ async function main(): Promise<void> {
   try {
     const store = supabaseStore(SUPABASE_URL, SUPABASE_SECRET_KEY)
     const llm = { url: OLLAMA_URL, model: OLLAMA_MODEL }
+    const gen = ollama(llm)
     const waiting = (name: string) => ({ budgetMs: WAIT_MS, onRetry: () => log(`${name} 연결을 기다린다`) })
     const result = await run({
       // run은 pending을 가장 먼저 읽는다.
       store: { ...store, pending: () => retryOnNetworkError(store.pending, waiting('Supabase')) },
-      gen: ollama(llm),
-      probe: ollamaProbe(llm),
+      gen,
+      probe: articleProbe(gen),
       model: OLLAMA_MODEL,
       load: loadText,
       modelReady: () => waitForOllama(OLLAMA_URL, waiting('Ollama')),

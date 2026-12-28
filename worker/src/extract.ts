@@ -7,6 +7,9 @@ export type Basis = 'body' | 'excerpt'
 const MAX_HTML = 5_000_000
 const MAX_TEXT = 8000
 const MIN_BODY = 500
+// 유료 표시가 있어도 전문을 보내는 매체가 있다. 이보다 짧을 때만 앞부분만 공개한 것으로 본다.
+const MIN_LOCKED_BODY = 2000
+const LOCKED = /"isAccessibleForFree"\s*:\s*"?false/i
 const TIMEOUT_MS = 20_000
 
 // 글자만 쓰므로 상대 주소를 풀 기준(url)은 필요 없다.
@@ -36,6 +39,9 @@ export async function loadText(
     const html = await fetchHtml(url, fetchFn)
     if (html !== null && html.length <= MAX_HTML) {
       const body = extractBody(html, url)
+      if (LOCKED.test(html) && body.length < MIN_LOCKED_BODY) {
+        return { text: clip(feedText.trim() ? feedText : body, MAX_TEXT), basis: 'excerpt' }
+      }
       if (body.length >= MIN_BODY) return { text: clip(body, MAX_TEXT), basis: 'body' }
     }
   } catch {

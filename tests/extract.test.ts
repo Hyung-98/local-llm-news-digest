@@ -54,6 +54,29 @@ describe('loadText', () => {
     await expect(load(respond(articleHtml, { type: 'application/pdf' }))).resolves.toEqual(excerpt)
   })
 
+  describe('유료 기사', () => {
+    const locked = (value: string, body: string) =>
+      page(body).replace('</head>', `<script type="application/ld+json">{"@type":"NewsArticle","isAccessibleForFree":${value}}</script></head>`)
+
+    test.each(['false', '"False"'])('앞부분만 공개한 글은 피드 글로 대체 (%s)', async (value) => {
+      await expect(load(respond(locked(value, paragraphs(900))))).resolves.toEqual(excerpt)
+    })
+
+    test('유료 표시가 있어도 전문을 보내면 본문을 쓴다', async () => {
+      await expect(load(respond(locked('false', paragraphs(5000))))).resolves.toMatchObject({ basis: 'body' })
+    })
+
+    test('무료 표시가 있는 짧은 글은 본문을 쓴다', async () => {
+      await expect(load(respond(locked('true', paragraphs(900))))).resolves.toMatchObject({ basis: 'body' })
+    })
+
+    test('피드 글이 없으면 공개된 앞부분을 쓰되 발췌로 표시한다', async () => {
+      const result = await loadText('https://example.com/a', ' ', respond(locked('false', paragraphs(900))))
+      expect(result.basis).toBe('excerpt')
+      expect(result.text).toContain('본문이다')
+    })
+  })
+
   test('5,000,000자를 넘는 HTML은 해석하지 않고 피드 글로 대체', async () => {
     await expect(load(respond(articleHtml + ' '.repeat(5_000_000)))).resolves.toEqual(excerpt)
   })
