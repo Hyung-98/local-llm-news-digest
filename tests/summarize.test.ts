@@ -69,7 +69,11 @@ test('뉴스와 정보글은 다른 지시문으로 요약한다', async () => {
   expect(news).toContain('1줄: 무슨 일이 있었나')
   expect(info).toContain('1줄: 무엇을 다루는 글인가')
   expect(info).not.toContain('무슨 일이 있었나')
-  for (const system of [news, info]) expect(system).toContain('확실한 정도를 바꾸지 않는다')
+  for (const system of [news, info]) {
+    for (const rule of ['확실한 정도를 바꾸지 않는다', '한데 섞지 않는다', '누구의 주장인지', '이번에 출시한 것처럼']) {
+      expect(system).toContain(rule)
+    }
+  }
 })
 
 describe('wrapArticle', () => {

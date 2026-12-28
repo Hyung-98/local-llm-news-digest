@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, test } from 'vitest'
 import { FEEDS } from '../supabase/functions/_shared/feeds.ts'
 
 // 예약과 pg_net은 PGlite에 없어 표를 바꾸는 migration만 쓴다.
-const MIGRATIONS = ['20261228063329_schema', '20261228080000_story_kind']
+const MIGRATIONS = ['20261228063329_schema', '20261228080253_story_kind']
   .map((name) => readFileSync(new URL(`../supabase/migrations/${name}.sql`, import.meta.url), 'utf8'))
 
 // Supabase는 public의 새 객체에 세 역할 권한을 자동으로 준다. 흉내 내지 않으면 revoke가 빠져도 통과한다.

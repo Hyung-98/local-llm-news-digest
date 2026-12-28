@@ -9,7 +9,7 @@ import { run } from '../worker/src/process.ts'
 import type { Store, Used } from '../worker/src/store.ts'
 
 // 예약과 pg_net은 PGlite에 없어 표를 바꾸는 migration만 쓴다.
-const migration = ['20261228063329_schema', '20261228080000_story_kind']
+const migration = ['20261228063329_schema', '20261228080253_story_kind']
   .map((name) => readFileSync(new URL(`../supabase/migrations/${name}.sql`, import.meta.url), 'utf8')).join('\n')
 const NOW = new Date('2026-12-27T20:30:00Z')
 const HOUR = 60 * 60 * 1000
