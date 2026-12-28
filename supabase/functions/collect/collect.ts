@@ -30,7 +30,7 @@ async function readFeed(fetchFn: typeof fetch, source: Source): Promise<FeedItem
 function isRecent(item: FeedItem, now: Date, windowMs: number): boolean {
   const published = Date.parse(item.publishedAt)
   if (published - now.getTime() > MAX_FUTURE_MS) return false
-  // 날짜만 아는 글은 00:00으로 적혀 있어, 그날 늦게 나온 글이 창 밖으로 밀리지 않게 그날의 끝으로 본다.
+  // 날짜만 아는 글은 00:00이나 12:00으로 적혀 있어, 그날 늦게 나온 글이 창 밖으로 밀리지 않게 그날의 끝으로 본다.
   const latest = item.hasTime ? published : Date.parse(`${item.publishedAt.slice(0, 10)}T23:59:59.999Z`)
   return now.getTime() - latest <= windowMs
 }

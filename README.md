@@ -1,11 +1,12 @@
 # AI 뉴스
 
-TechCrunch, MIT Technology Review, OpenAI의 AI 소식을 한국어 3줄로 요약해 보여주는 개인용 앱이다.
+AI 매체 9곳의 글을 뉴스와 정보글로 나누고 한국어 3줄로 요약해 보여주는 개인용 앱이다.
+매체와 나누는 기준은 [설계 문서](docs/superpowers/specs/2026-12-28-news-info-split-design.md)에 있다.
 
 | 폴더 | 하는 일 |
 | --- | --- |
 | `supabase/` | 매일 05:30(한국 시간)에 새 글을 모아 DB에 저장한다 |
-| `worker/` | 내 Mac에서 Ollama로 요약한다. 설치는 [worker/README.md](worker/README.md) |
+| `worker/` | 내 Mac에서 Ollama로 분류하고 요약한다. 설치는 [worker/README.md](worker/README.md) |
 | `app/` | Expo 앱. 목록, 상세, 원문 이동 |
 | `docs/` | 설계, 계획, [결정과 남은 일](docs/decisions.md) |
 

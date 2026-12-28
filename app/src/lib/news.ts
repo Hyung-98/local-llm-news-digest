@@ -1,21 +1,23 @@
 import { getClient } from './supabase'
 import { kstDate } from './view-model'
 
-export type Source = 'techcrunch' | 'mit' | 'openai'
+export type Source =
+  | 'techcrunch' | 'mit' | 'openai' | 'decoder' | 'deepmind' | 'mistral' | 'marktechpost' | 'huggingface' | 'simon'
+export type Kind = 'news' | 'info'
 export interface Link { source: Source; url: string; titleOriginal: string; publishedAt: string; hasTime: boolean }
 export interface Story {
-  id: number; titleKo: string; lines: string[]
+  id: number; kind: Kind; titleKo: string; lines: string[]
   basis: 'body' | 'excerpt' | 'failed'; collectedOn: string; links: Link[] // 발행순
 }
 export interface Status { lastCollectedAt: string | null; workerLastSeenAt: string | null; pendingCount: number; failedFeeds: Source[] }
 
 // articles는 공개된 열만 읽을 수 있다. '*'나 다른 열을 넣으면 요청 전체가 거부된다.
-const STORY_COLUMNS = 'id,title_ko,lines,basis,collected_on,articles(source,url,title_original,published_at,has_time)'
+const STORY_COLUMNS = 'id,kind,title_ko,lines,basis,collected_on,articles(source,url,title_original,published_at,has_time)'
 const HOME_DAYS = 7
 const DAY_MS = 24 * 60 * 60 * 1000
 
 interface StoryRow {
-  id: number; title_ko: string; lines: string[]; basis: Story['basis']; collected_on: string
+  id: number; kind: Kind; title_ko: string; lines: string[]; basis: Story['basis']; collected_on: string
   articles: { source: Source; url: string; title_original: string; published_at: string; has_time: boolean }[]
 }
 
@@ -30,6 +32,7 @@ const loadError = (detail: string) => new Error(`소식 불러오기 실패: ${d
 function toStory(row: StoryRow): Story {
   return {
     id: row.id,
+    kind: row.kind,
     titleKo: row.title_ko,
     lines: row.lines,
     basis: row.basis,

@@ -1,8 +1,11 @@
-import type { Link, Source, Status, Story } from './news'
+import type { Kind, Link, Source, Status, Story } from './news'
 
 export const SOURCE_NAME: Record<Source, string> = {
   techcrunch: 'TechCrunch', mit: 'MIT Technology Review', openai: 'OpenAI',
+  decoder: 'The Decoder', deepmind: 'Google DeepMind', mistral: 'Mistral', marktechpost: 'MarkTechPost',
+  huggingface: 'Hugging Face', simon: 'Simon Willison',
 }
+export const KIND_NAME: Record<Kind, string> = { news: '뉴스', info: '정보글' }
 
 export type Banner = { kind: 'stale' | 'feeds' | 'pending' | 'empty'; text: string }
 
@@ -87,7 +90,8 @@ export function headerLabel(status: Status, todayCount: number, now: Date): stri
   return `${dayTitle(kstDate(collected), now)} ${kstTime(collected)} 업데이트 · ${todayCount}건`
 }
 
-export function banners(status: Status, todayCount: number, now: Date): Banner[] {
+// todayCount는 보고 있는 탭의 건수다.
+export function banners(status: Status, todayCount: number, now: Date, kind: Kind = 'news'): Banner[] {
   const result: Banner[] = []
   const collected = status.lastCollectedAt ? new Date(status.lastCollectedAt) : null
 
@@ -110,7 +114,7 @@ export function banners(status: Status, todayCount: number, now: Date): Banner[]
     })
   } else if (todayCount === 0 && status.failedFeeds.length === 0 && collected && kstDate(collected) === kstDate(now)) {
     // 읽지 못한 매체에 새 소식이 있을 수 있으면 없다고 하지 않는다.
-    result.push({ kind: 'empty', text: '오늘은 새 소식이 없습니다' })
+    result.push({ kind: 'empty', text: `오늘은 새 ${KIND_NAME[kind]}${kind === 'news' ? '가' : '이'} 없습니다` })
   }
   return result
 }

@@ -155,7 +155,7 @@ describe('연속 실행', () => {
 })
 
 describe('피드 요청', () => {
-  test('세 피드를 User-Agent와 제한 시간을 붙여 요청한다', async () => {
+  test('모든 피드를 User-Agent와 제한 시간을 붙여 요청한다', async () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout')
     const fetchFn = fakeFetch({})
     await collect({ fetchFn, store: fakeStore(), now })
@@ -196,9 +196,9 @@ describe('피드 요청', () => {
 
   test('모두 실패하면 collectedAt은 null', async () => {
     const down = new Error('connection reset')
-    const { result, store } = await run({ techcrunch: down, mit: down, openai: down })
-    expect(result).toEqual({ inserted: 0, failedFeeds: ['techcrunch', 'mit', 'openai'] })
-    expect(store.finish).toHaveBeenCalledWith({ collectedAt: null, failedFeeds: ['techcrunch', 'mit', 'openai'] })
+    const { result, store } = await run(Object.fromEntries(ALL.map((source) => [source, down])))
+    expect(result).toEqual({ inserted: 0, failedFeeds: ALL })
+    expect(store.finish).toHaveBeenCalledWith({ collectedAt: null, failedFeeds: ALL })
     expect(warn).toHaveBeenCalledWith('feed mit failed: connection reset')
   })
 })

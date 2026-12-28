@@ -1,11 +1,11 @@
 import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { afterEach, beforeEach, expect, test } from 'vitest'
+import { FEEDS } from '../supabase/functions/_shared/feeds.ts'
 
-const migration = readFileSync(
-  new URL('../supabase/migrations/20261228063329_schema.sql', import.meta.url),
-  'utf8',
-)
+// 예약과 pg_net은 PGlite에 없어 표를 바꾸는 migration만 쓴다.
+const MIGRATIONS = ['20261228063329_schema', '20261228080000_story_kind']
+  .map((name) => readFileSync(new URL(`../supabase/migrations/${name}.sql`, import.meta.url), 'utf8'))
 
 // Supabase는 public의 새 객체에 세 역할 권한을 자동으로 준다. 흉내 내지 않으면 revoke가 빠져도 통과한다.
 const supabaseDefaults = `
@@ -25,7 +25,7 @@ let db: PGlite
 beforeEach(async () => {
   db = new PGlite()
   await db.exec(supabaseDefaults)
-  await db.exec(migration)
+  for (const sql of MIGRATIONS) await db.exec(sql)
 })
 
 afterEach(async () => {
@@ -276,4 +276,30 @@ test('README의 재시도 SQL은 최근 7일의 실패한 기사만 다시 대�
   ])
   expect(await rows('select id from public.stories order by id')).toEqual([{ id: doneStory }, { id: oldStory }])
   await saveStory(recent)
+})
+
+test('kind를 주지 않으면 뉴스로, 주면 그대로 저장하고, 모르는 값은 거부한다', async () => {
+  const save = (id: number, kind: string) =>
+    db.query(`select public.save_story($1, '제목', $2, 'body', 'm', $3)`, [id, LINES, kind])
+  await saveStory(await insertArticle('https://example.com/1'))
+  await save(await insertArticle('https://example.com/2'), 'info')
+  await expect(save(await insertArticle('https://example.com/3'), 'other')).rejects.toMatchObject({ code: '23514' })
+  await db.exec('set role anon')
+  expect(await rows('select kind from public.stories order by id')).toEqual([{ kind: 'news' }, { kind: 'info' }])
+})
+
+test('이미 저장된 소식은 뉴스가 되고, 코드의 매체는 모두 저장할 수 있다', async () => {
+  const old = new PGlite()
+  const [before, after] = MIGRATIONS
+  await old.exec(supabaseDefaults)
+  await old.exec(before)
+  await old.query(`insert into public.stories (title_ko, lines, basis, model, collected_on)
+    values ('제목', $1, 'body', 'm', '2026-12-28')`, [LINES])
+  await old.exec(after)
+  expect((await old.query('select kind from public.stories')).rows).toEqual([{ kind: 'news' }])
+  for (const source of Object.keys(FEEDS)) {
+    await old.query(`insert into public.articles (source, url, title_original, published_at, has_time, collected_on)
+      values ($1, $2, 'T', now(), true, '2026-12-28')`, [source, `https://example.com/${source}`])
+  }
+  await old.close()
 })

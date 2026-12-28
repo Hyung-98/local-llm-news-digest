@@ -12,14 +12,14 @@ const link = (publishedAt: string, source: Source = 'techcrunch', hasTime = true
   source, url: `https://example.com/${source}/${publishedAt}`, titleOriginal: 'title', publishedAt, hasTime,
 })
 const story = (id: number, collectedOn: string, links: Link[] = [link('2026-12-27T00:00:00Z')]): Story => ({
-  id, titleKo: `소식 ${id}`, lines: ['가', '나', '다'], basis: 'body', collectedOn, links,
+  id, kind: 'news', titleKo: `소식 ${id}`, lines: ['가', '나', '다'], basis: 'body', collectedOn, links,
 })
 const status = (over: Partial<Status> = {}): Status => ({
   lastCollectedAt: '2026-12-27T20:31:00Z', workerLastSeenAt: null, pendingCount: 0, failedFeeds: [], ...over,
 })
 
 test('매체 이름', () => {
-  expect(SOURCE_NAME).toEqual({ techcrunch: 'TechCrunch', mit: 'MIT Technology Review', openai: 'OpenAI' })
+  expect(SOURCE_NAME).toMatchObject({ techcrunch: 'TechCrunch', decoder: 'The Decoder', simon: 'Simon Willison' })
 })
 
 test('날짜 제목', () => {
@@ -125,11 +125,12 @@ test('대기 5건, worker 61분 전 또는 기록 없음 → "요약 대기 5건
   expect(banners(status({ pendingCount: 5 }), 0, now)).toEqual(expected)
 })
 
-test('오늘 수집했고 대기 0, 소식 0 → "오늘은 새 소식이 없습니다"', () => {
-  expect(banners(status(), 0, now)).toEqual([{ kind: 'empty', text: '오늘은 새 소식이 없습니다' }])
+test('오늘 수집했고 대기 0, 소식 0 → "오늘은 새 뉴스가 없습니다"', () => {
+  expect(banners(status(), 0, now)).toEqual([{ kind: 'empty', text: '오늘은 새 뉴스가 없습니다' }])
+  expect(banners(status(), 0, now, 'info')).toEqual([{ kind: 'empty', text: '오늘은 새 정보글이 없습니다' }])
 })
 
-test('읽지 못한 매체가 있으면 이름을 알리고, "오늘은 새 소식이 없습니다"는 띄우지 않는다', () => {
+test('읽지 못한 매체가 있으면 이름을 알리고, "오늘은 새 뉴스가 없습니다"는 띄우지 않는다', () => {
   expect(banners(status({ failedFeeds: ['openai', 'techcrunch'] }), 0, now))
     .toEqual([{ kind: 'feeds', text: '일부 매체를 읽지 못했습니다 · OpenAI, TechCrunch' }])
   expect(banners(status({ failedFeeds: ['mit'], pendingCount: 2 }), 3, now).map((b) => b.kind)).toEqual(['feeds', 'pending'])

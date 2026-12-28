@@ -8,6 +8,8 @@ const light = {
   fill: '#F2F2F7', // 상세 바탕 위의 버튼
   pressed: '#E5E5EA',
   separator: '#D1D1D6',
+  track: '#E5E5EA', // 탭 바탕
+  selected: '#FFFFFF', // 고른 탭
   text: '#1C1C1E',
   secondary: '#5F5F66',
   accent: '#0A5BD3',
@@ -23,6 +25,8 @@ const dark: Theme = {
   fill: '#1C1C1E',
   pressed: '#2C2C2E',
   separator: '#38383A',
+  track: '#1C1C1E',
+  selected: '#3A3A3C',
   text: '#F2F2F7',
   secondary: '#A1A1A8',
   accent: '#5AA9FF',

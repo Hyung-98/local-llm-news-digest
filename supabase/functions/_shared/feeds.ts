@@ -1,11 +1,25 @@
 import { XMLParser } from 'fast-xml-parser'
 
-export type Source = 'techcrunch' | 'mit' | 'openai'
+export type Source =
+  | 'techcrunch' | 'mit' | 'openai' | 'decoder' | 'deepmind' | 'mistral' | 'marktechpost' | 'huggingface' | 'simon'
 
 export const FEEDS: Record<Source, string> = {
   techcrunch: 'https://techcrunch.com/category/artificial-intelligence/feed/',
   mit: 'https://www.technologyreview.com/topic/artificial-intelligence/feed',
   openai: 'https://openai.com/news/rss.xml',
+  decoder: 'https://the-decoder.com/feed/',
+  deepmind: 'https://deepmind.google/blog/rss.xml',
+  mistral: 'https://mistral.ai/news/rss',
+  marktechpost: 'https://www.marktechpost.com/feed/',
+  huggingface: 'https://huggingface.co/blog/feed.xml',
+  simon: 'https://simonwillison.net/tags/ai.atom',
+}
+
+// 날짜만 아는 글에 매체가 찍는 시각(UTC). Mistral은 초가 제각각이라 분까지만 본다.
+const DATE_ONLY: Partial<Record<Source, string>> = {
+  openai: 'T00:00',
+  huggingface: 'T00:00',
+  mistral: 'T12:00',
 }
 
 export interface FeedItem {
@@ -20,10 +34,11 @@ export interface FeedItem {
 const MAX_ITEMS = 100
 const MAX_TEXT = 8000
 
-const parser = new XMLParser({
-  parseTagValue: false,
-  htmlEntities: true,
-  isArray: (name) => name === 'item',
+const options = { parseTagValue: false, htmlEntities: true }
+const rssParser = new XMLParser({ ...options, isArray: (name) => name === 'item' })
+// Atom은 주소를 <link href="…"> 속성에 적는다.
+const atomParser = new XMLParser({
+  ...options, ignoreAttributes: false, isArray: (name) => name === 'entry' || name === 'link',
 })
 
 const NAMED_ENTITIES: Record<string, string> = {
@@ -72,43 +87,74 @@ export function clip(text: string, max: number): string {
 }
 
 // Edge Function CPU 한도(2초) 때문에 해석하기 전에 잘라낸다.
-function truncateFeed(xml: string): string {
-  const closing = '</item>'
+function truncateFeed(xml: string, closing: string, tail: string): string {
   let end = 0
   for (let count = 0; count < MAX_ITEMS; count++) {
     const found = xml.indexOf(closing, end)
     if (found === -1) return xml
     end = found + closing.length
   }
-  return `${xml.slice(0, end)}</channel></rss>`
+  return xml.slice(0, end) + tail
 }
 
-function readChannel(xml: string): { item?: Record<string, unknown>[] } {
-  let channel: unknown
+interface RawItem { title: unknown; link: unknown; date: unknown; text: string }
+
+function readRss(xml: string): RawItem[] | null {
+  const channel = rssParser.parse(truncateFeed(xml, '</item>', '</channel></rss>'))?.rss?.channel
+  if (channel === undefined) return null
+  return ((channel.item ?? []) as Record<string, unknown>[]).map((item) => ({
+    title: item.title,
+    link: item.link,
+    date: item.pubDate,
+    text: plainText(item['content:encoded']) || plainText(item.description),
+  }))
+}
+
+// 속성이 있는 태그의 글은 '#text'에 들어온다.
+const atomText = (value: unknown) =>
+  value !== null && typeof value === 'object' ? (value as Record<string, unknown>)['#text'] : value
+
+function readAtom(xml: string): RawItem[] | null {
+  const feed = atomParser.parse(truncateFeed(xml, '</entry>', '</feed>'))?.feed
+  if (feed === undefined) return null
+  return ((feed.entry ?? []) as Record<string, unknown>[]).map((entry) => {
+    const links = (entry.link ?? []) as Record<string, unknown>[]
+    const link = links.find((l) => (l['@_rel'] ?? 'alternate') === 'alternate')
+    return {
+      title: atomText(entry.title),
+      link: link?.['@_href'],
+      date: entry.published ?? entry.updated,
+      text: plainText(atomText(entry.content)) || plainText(atomText(entry.summary)),
+    }
+  })
+}
+
+function readItems(xml: string): RawItem[] {
+  const isAtom = /^\s*(<\?xml[^>]*\?>\s*)?(<!--[\s\S]*?-->\s*)*<feed[\s>]/.test(xml)
+  let items: RawItem[] | null
   try {
-    channel = parser.parse(truncateFeed(xml))?.rss?.channel
+    items = isAtom ? readAtom(xml) : readRss(xml)
   } catch (cause) {
     throw new Error('not an RSS feed', { cause })
   }
-  if (channel === undefined) throw new Error('not an RSS feed')
-  return channel as { item?: Record<string, unknown>[] }
+  if (items === null) throw new Error('not an RSS feed')
+  return items
 }
 
 export function parseFeed(source: Source, xml: string): FeedItem[] {
-  return (readChannel(xml).item ?? []).flatMap((item) => {
+  return readItems(xml).flatMap((item) => {
     const title = clip(plainText(item.title), MAX_TEXT).trim()
     const url = typeof item.link === 'string' ? canonicalUrl(decodeEntities(item.link)) : null
-    const published = new Date(typeof item.pubDate === 'string' ? item.pubDate : NaN)
+    const published = new Date(typeof item.date === 'string' ? item.date : NaN)
     if (!title || !url || Number.isNaN(published.getTime())) return []
     const publishedAt = published.toISOString()
     return [{
       source,
       url,
       title,
-      text: clip(plainText(item['content:encoded']) || plainText(item.description), MAX_TEXT),
+      text: clip(item.text, MAX_TEXT),
       publishedAt,
-      // OpenAI는 날짜만 아는 글에 00:00 UTC를 찍는다.
-      hasTime: !(source === 'openai' && publishedAt.endsWith('T00:00:00.000Z')),
+      hasTime: publishedAt.slice(10, 16) !== DATE_ONLY[source],
     }]
   })
 }

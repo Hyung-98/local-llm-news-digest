@@ -85,7 +85,7 @@ describe('findSameStory', () => {
 
 test('요약 프롬프트도 다시 시도할 때까지 예산을 넘지 않는다', async () => {
   const gen = answer({ titleKo: 'x', lines: ['', 'y', '\n'] })
-  await expect(summarize(gen, { title: '<'.repeat(8000), text: '<'.repeat(8000) })).rejects.toThrow()
+  await expect(summarize(gen, { title: '<'.repeat(8000), text: '<'.repeat(8000) }, 'info')).rejects.toThrow()
   expect(gen).toHaveBeenCalledTimes(2)
   for (const [{ system, user }] of gen.mock.calls) {
     expect(estimateTokens(system + user)).toBeLessThanOrEqual(PROMPT_TOKENS)
@@ -96,6 +96,6 @@ test('요약 프롬프트도 다시 시도할 때까지 예산을 넘지 않는�
 
 test('영문 8,000자는 자르지 않고 모두 요약에 넣는다', async () => {
   const gen = answer({ titleKo: '제목', lines: ['했다.', '했다.', '했다.'] })
-  await summarize(gen, { title: 't', text: 'a'.repeat(8000) })
+  await summarize(gen, { title: 't', text: 'a'.repeat(8000) }, 'news')
   expect(gen.mock.calls[0][0].user).toContain('a'.repeat(8000))
 })

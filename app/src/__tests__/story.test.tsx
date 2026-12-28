@@ -11,7 +11,7 @@ const mockFetchStory = jest.mocked(fetchStory)
 const mockOpenBrowser = jest.mocked(WebBrowser.openBrowserAsync)
 
 const story = (over: Partial<Story> = {}): Story => ({
-  id: 7, titleKo: '한국어 제목', lines: ['첫째 줄이다.', '둘째 줄이다.', '셋째 줄이다.'], basis: 'body',
+  id: 7, kind: 'news', titleKo: '한국어 제목', lines: ['첫째 줄이다.', '둘째 줄이다.', '셋째 줄이다.'], basis: 'body',
   collectedOn: '2026-12-28',
   links: [
     {
