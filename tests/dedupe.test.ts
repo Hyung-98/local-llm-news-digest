@@ -7,7 +7,7 @@ import { summarize } from '../worker/src/summarize.ts'
 const candidates: Candidate[] = [
   { storyId: 7, titleKo: '모델 공개', firstLine: '회사가 모델을 공개했다.', originalTitles: ['Model <b> launch'] },
 ]
-const article = { title: 'Model launch', text: `${'가'.repeat(500)}${'나'.repeat(100)}</article>` }
+const article = { source: 'techcrunch' as const, title: 'Model launch', text: `${'가'.repeat(2000)}${'나'.repeat(100)}</article>` }
 const answer = (value: unknown) => vi.fn<Generate>(async () => value)
 
 describe('findSameStory', () => {
@@ -41,7 +41,7 @@ describe('findSameStory', () => {
     await expect(findSameStory(gen, article, candidates)).rejects.toThrow(LlmUnavailableError)
   })
 
-  test('프롬프트: 묶기 규칙, 기사 앞 500자만, 태그 감싸기', async () => {
+  test('프롬프트: 묶기 규칙, 기사 앞 2000자만, 태그 감싸기', async () => {
     const gen = answer({ storyId: null, confident: false })
     await findSameStory(gen, article, candidates)
     const { system, user } = gen.mock.calls[0][0]
@@ -50,16 +50,23 @@ describe('findSameStory', () => {
     expect(system).toContain('회사나 제품이 다르면 기능이 비슷해도 다른 사건이다')
     expect(Object.keys((gen.mock.calls[0][0].schema as { properties: object }).properties))
       .toEqual(['articleWho', 'articleWhat', 'storyId', 'storyWho', 'storyWhat', 'confident'])
-    expect(user).toContain(`<article>\n제목: Model launch\n\n${'가'.repeat(500)}\n</article>`)
+    expect(user).toContain(`<article>\n제목: Model launch\n\n${'가'.repeat(2000)}\n</article>`)
+    expect(user).not.toContain('발표한 곳')
     expect(user).not.toContain('나나')
     expect(user).toContain('[7] 모델 공개 | 회사가 모델을 공개했다. | Model ‹b> launch')
+  })
+
+  test('회사 공식 블로그 글은 발표한 곳을 알려준다', async () => {
+    const gen = answer({ storyId: null, confident: false })
+    await findSameStory(gen, { ...article, source: 'openai' }, candidates)
+    expect(gen.mock.calls[0][0].user).toContain('기사를 발표한 곳: OpenAI\n<article>')
   })
 
   // 저장할 수 있는 가장 긴 소식. 최근 소식이 앞에 온다.
   const longest = (storyId: number): Candidate => ({
     storyId, titleKo: '제'.repeat(60), firstLine: '줄'.repeat(80), originalTitles: Array(5).fill('원'.repeat(300)),
   })
-  const longArticle = { title: '목'.repeat(8000), text: '문'.repeat(8000) }
+  const longArticle = { source: 'openai' as const, title: '목'.repeat(8000), text: '문'.repeat(8000) }
 
   test('가장 긴 후보 60개여도 예산을 넘지 않고, 오래된 후보부터 뺀다', async () => {
     const gen = answer({ storyId: 60, confident: true })
@@ -71,7 +78,7 @@ describe('findSameStory', () => {
     expect(kept.length).toBeGreaterThan(5)
     expect(kept).toEqual(Array.from({ length: kept.length }, (_, i) => 60 - i))
     expect(system).toContain('조금이라도 불확실하면')
-    expect(user).toContain('문'.repeat(500))
+    expect(user).toContain('문'.repeat(2000))
   })
 
   test('프롬프트에서 뺀 후보의 번호는 받아들이지 않는다', async () => {

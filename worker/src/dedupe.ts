@@ -1,10 +1,16 @@
 import { z } from 'zod'
-import { clip } from '../../supabase/functions/_shared/feeds.ts'
+import { clip, type Source } from '../../supabase/functions/_shared/feeds.ts'
 import { estimateTokens, PROMPT_TOKENS, type Generate } from './llm.ts'
 import type { Candidate } from './store.ts'
 import { wrapArticle } from './summarize.ts'
 
-const MAX_TEXT = 500
+// 앞 500자에는 회사나 제품 이름이 나오지 않는 글이 있었다.
+const MAX_TEXT = 2000
+// 회사 공식 블로그는 자기 이름을 밝히지 않고 '우리'라고 쓴다.
+// Hugging Face 블로그에는 다른 회사도 글을 올리므로 넣지 않는다.
+const PUBLISHER: Partial<Record<Source, string>> = {
+  openai: 'OpenAI', deepmind: 'Google DeepMind', mistral: 'Mistral AI',
+}
 // 한 소식에 원문이 많아도 다른 후보의 자리를 뺏지 않게 원제는 몇 개만 짧게 보낸다.
 const MAX_TITLES = 3
 const MAX_TITLE = 120
@@ -47,11 +53,13 @@ const buildPrompt = (lines: string[], article: string) =>
 // c는 최근 소식부터 온다. 예산을 넘으면 뒤쪽의 오래된 후보를 뺀다.
 export async function findSameStory(
   gen: Generate,
-  a: { title: string; text: string },
+  a: { source: Source; title: string; text: string },
   c: Candidate[],
 ): Promise<number | null> {
   if (c.length === 0) return null
-  const article = wrapArticle({ title: a.title, text: clip(a.text, MAX_TEXT) })
+  const publisher = PUBLISHER[a.source]
+  const article = (publisher ? `기사를 발표한 곳: ${publisher}\n` : '')
+    + wrapArticle({ title: a.title, text: clip(a.text, MAX_TEXT) })
   let room = PROMPT_TOKENS - estimateTokens(SYSTEM + buildPrompt([], article))
   const lines: string[] = []
   for (const candidate of c) {
