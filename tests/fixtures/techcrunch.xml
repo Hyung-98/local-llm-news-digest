@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/" xmlns:dc="http://purl.org/dc/elements/1.1/">
+<channel>
+	<title>Example AI Feed</title>
+	<link>https://techcrunch.com/category/artificial-intelligence/</link>
+	<item>
+		<title>Robot barista startup says its &#8216;taste model&#8217; is ready</title>
+		<link>https://techcrunch.com/2026/12/27/invented-robot-barista/?utm_source=rss&#038;utm_medium=rss</link>
+		<dc:creator><![CDATA[Test Writer]]></dc:creator>
+		<pubDate>Sun, 27 Dec 2026 15:30:00 +0000</pubDate>
+		<description><![CDATA[<p>An invented company says its coffee robot can now guess what you like &#038; adjust the recipe.</p>]]></description>
+	</item>
+	<item>
+		<title>Invented chip firm raises money for quieter servers</title>
+		<link>https://techcrunch.com/2026/12/26/invented-quiet-chips/</link>
+		<dc:creator><![CDATA[Test Writer]]></dc:creator>
+		<pubDate>Sat, 26 Dec 2026 09:00:00 +0000</pubDate>
+		<description><![CDATA[<p>The made-up firm plans to cool its racks with less noise.</p>]]></description>
+	</item>
+</channel>
+</rss>

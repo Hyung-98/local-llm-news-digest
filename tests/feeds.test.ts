@@ -1,0 +1,103 @@
+import { readFileSync } from 'node:fs'
+import { describe, expect, test } from 'vitest'
+import { canonicalUrl, FEEDS, parseFeed } from '../supabase/functions/_shared/feeds.ts'
+
+const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.xml`, import.meta.url), 'utf8')
+const techcrunchXml = fixture('techcrunch')
+const mitXml = fixture('mit')
+const openaiXml = fixture('openai')
+
+const rss = (items: string) => `<?xml version="1.0"?><rss version="2.0"><channel><title>t</title>${items}</channel></rss>`
+const itemXml = ({ title = '제목', link = 'https://example.com/a', pubDate = 'Sun, 27 Dec 2026 10:00:00 GMT', description = '글' } = {}) =>
+  `<item><title>${title}</title><link>${link}</link><pubDate>${pubDate}</pubDate><description>${description}</description></item>`
+const feedWithItems = (n: number) =>
+  rss(Array.from({ length: n }, (_, i) => itemXml({ link: `https://example.com/${i}` })).join(''))
+
+describe('canonicalUrl', () => {
+  test('추적 매개변수, 해시, 끝 슬래시를 정리한다', () => {
+    expect(canonicalUrl('https://TechCrunch.com/a/?utm_source=rss&id=3#x')).toBe('https://techcrunch.com/a?id=3')
+    expect(canonicalUrl('https://techcrunch.com/a')).toBe(canonicalUrl('https://techcrunch.com/a/'))
+    expect(canonicalUrl('https://example.com/a?fbclid=1&gclid=2&ref=3&utm_campaign=4')).toBe('https://example.com/a')
+  })
+
+  test('http(s)가 아닌 주소는 null', () => {
+    expect(canonicalUrl('javascript:alert(1)')).toBeNull()
+    expect(canonicalUrl('not a url')).toBeNull()
+  })
+})
+
+describe('parseFeed', () => {
+  test('항목의 출처, 주소, 발행 시각을 읽는다', () => {
+    const [item] = parseFeed('techcrunch', techcrunchXml)
+    expect(item).toMatchObject({
+      source: 'techcrunch',
+      url: 'https://techcrunch.com/2026/12/27/invented-robot-barista',
+      publishedAt: '2026-12-27T15:30:00.000Z',
+      hasTime: true,
+    })
+  })
+
+  test('HTML 개체를 풀고 태그를 제거한다', () => {
+    const [item] = parseFeed('techcrunch', techcrunchXml)
+    expect(item.title).toContain('‘')
+    expect(item.text).toContain('like & adjust')
+    expect(item.text).not.toMatch(/<[a-z]/i)
+  })
+
+  test('XML로 이스케이프된 HTML도 태그를 제거하고, 부등호는 남긴다', () => {
+    const [item] = parseFeed('mit', rss(itemXml({ description: '&lt;p&gt;3 &amp;lt; 5&amp;nbsp;이다&lt;/p&gt;' })))
+    expect(item.text).toBe('3 < 5 이다')
+  })
+
+  test('모르는 개체 이름은 그대로 둔다', () => {
+    const [item] = parseFeed('mit', rss(itemXml({ description: '<![CDATA[&constructor; &toString;]]>' })))
+    expect(item.text).toBe('&constructor; &toString;')
+  })
+
+  test('전문이 있으면 발췌 대신 전문을 쓰고 8,000자로 자른다', () => {
+    const [item] = parseFeed('mit', mitXml)
+    expect(item.text).toContain('Paragraph 1 of an invented story')
+    expect(item.text).not.toContain('teaser')
+    expect(item.text.length).toBeGreaterThan(500)
+    expect(item.text.length).toBeLessThanOrEqual(8000)
+  })
+
+  test('OpenAI의 00:00 UTC는 시각 없음으로 본다', () => {
+    expect(parseFeed('openai', openaiXml).map(i => i.hasTime)).toEqual([false, true])
+  })
+
+  test('앞의 100개 항목만 해석한다', () => {
+    const items = parseFeed('openai', feedWithItems(1500))
+    expect(items).toHaveLength(100)
+    expect(items.at(-1)?.url).toBe('https://example.com/99')
+  })
+
+  test('RSS가 아닌 응답은 오류', () => {
+    expect(() => parseFeed('mit', '<html><body>Blocked</body></html>')).toThrow('not an RSS feed')
+    expect(() => parseFeed('mit', '<!DOCTYPE html><html><head><meta charset="utf-8"></head><body><p>Error<br></body></html>')).toThrow('not an RSS feed')
+    expect(() => parseFeed('mit', '')).toThrow('not an RSS feed')
+  })
+
+  test('항목이 없는 RSS는 빈 목록', () => {
+    expect(parseFeed('mit', rss(''))).toEqual([])
+    expect(parseFeed('mit', '<rss version="2.0"><channel></channel></rss>')).toEqual([])
+  })
+
+  test('제목, 주소, 날짜가 잘못된 항목만 건너뛴다', () => {
+    const feed = rss(
+      itemXml({ title: '' }) +
+        itemXml({ link: 'javascript:alert(1)' }) +
+        itemXml({ pubDate: 'someday' }) +
+        itemXml({ title: '정상', link: 'https://example.com/ok' }),
+    )
+    expect(parseFeed('mit', feed).map(i => i.title)).toEqual(['정상'])
+  })
+
+  test('세 피드의 주소는 설계 문서와 같다', () => {
+    expect(FEEDS).toEqual({
+      techcrunch: 'https://techcrunch.com/category/artificial-intelligence/feed/',
+      mit: 'https://www.technologyreview.com/topic/artificial-intelligence/feed',
+      openai: 'https://openai.com/news/rss.xml',
+    })
+  })
+})

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+<channel>
+	<title><![CDATA[Example Lab News]]></title>
+	<link>https://openai.com/news</link>
+	<item>
+		<title><![CDATA[An invented update to a pretend assistant]]></title>
+		<description><![CDATA[This made-up note says the pretend assistant now remembers grocery lists.]]></description>
+		<link>https://openai.com/index/invented-grocery-update</link>
+		<pubDate>Wed, 23 Dec 2026 00:00:00 GMT</pubDate>
+	</item>
+	<item>
+		<title><![CDATA[A fictional school pilot]]></title>
+		<description><![CDATA[A fictional school tries a study helper for one term.]]></description>
+		<link>https://openai.com/index/invented-school-pilot</link>
+		<pubDate>Tue, 22 Dec 2026 19:00:00 GMT</pubDate>
+	</item>
+</channel>
+</rss>
