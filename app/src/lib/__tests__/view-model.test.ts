@@ -15,7 +15,7 @@ const story = (id: number, collectedOn: string, links: Link[] = [link('2026-12-2
   id, titleKo: `소식 ${id}`, lines: ['가', '나', '다'], basis: 'body', collectedOn, links,
 })
 const status = (over: Partial<Status> = {}): Status => ({
-  lastCollectedAt: '2026-12-27T20:31:00Z', workerLastSeenAt: null, pendingCount: 0, ...over,
+  lastCollectedAt: '2026-12-27T20:31:00Z', workerLastSeenAt: null, pendingCount: 0, failedFeeds: [], ...over,
 })
 
 test('매체 이름', () => {
@@ -116,17 +116,23 @@ test('worker가 정확히 60분 전이면 "처리 중", 1밀리초라도 넘으�
   expect(banners(status({ pendingCount: 5, workerLastSeenAt: ago(60 * MINUTE) }), 0, now)[0]?.text)
     .toBe('요약 대기 5건 · 처리 중')
   expect(banners(status({ pendingCount: 5, workerLastSeenAt: ago(60 * MINUTE + 1) }), 0, now)[0]?.text)
-    .toBe('요약 대기 5건 · 컴퓨터가 켜져 있는지 확인하세요')
+    .toBe('요약 대기 5건 · 컴퓨터와 Ollama가 켜져 있는지 확인하세요')
 })
 
-test('대기 5건, worker 61분 전 또는 기록 없음 → "요약 대기 5건 · 컴퓨터가 켜져 있는지 확인하세요"', () => {
-  const expected = [{ kind: 'pending', text: '요약 대기 5건 · 컴퓨터가 켜져 있는지 확인하세요' }]
+test('대기 5건, worker 61분 전 또는 기록 없음 → "요약 대기 5건 · 컴퓨터와 Ollama가 켜져 있는지 확인하세요"', () => {
+  const expected = [{ kind: 'pending', text: '요약 대기 5건 · 컴퓨터와 Ollama가 켜져 있는지 확인하세요' }]
   expect(banners(status({ pendingCount: 5, workerLastSeenAt: ago(61 * MINUTE) }), 0, now)).toEqual(expected)
   expect(banners(status({ pendingCount: 5 }), 0, now)).toEqual(expected)
 })
 
 test('오늘 수집했고 대기 0, 소식 0 → "오늘은 새 소식이 없습니다"', () => {
   expect(banners(status(), 0, now)).toEqual([{ kind: 'empty', text: '오늘은 새 소식이 없습니다' }])
+})
+
+test('읽지 못한 매체가 있으면 이름을 알리고, "오늘은 새 소식이 없습니다"는 띄우지 않는다', () => {
+  expect(banners(status({ failedFeeds: ['openai', 'techcrunch'] }), 0, now))
+    .toEqual([{ kind: 'feeds', text: '일부 매체를 읽지 못했습니다 · OpenAI, TechCrunch' }])
+  expect(banners(status({ failedFeeds: ['mit'], pendingCount: 2 }), 3, now).map((b) => b.kind)).toEqual(['feeds', 'pending'])
 })
 
 test('새벽 03:00 KST, 오늘 수집 전이면 empty를 띄우지 않는다', () => {

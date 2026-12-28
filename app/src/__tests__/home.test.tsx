@@ -1,8 +1,9 @@
-import { AppState, type AppStateStatus } from 'react-native'
+import { AppState, StyleSheet, type AppStateStatus } from 'react-native'
 import { act, renderRouter, screen } from 'expo-router/testing-library'
 import { userEvent } from '@testing-library/react-native'
 import RootLayout from '@/app/_layout'
 import HomeScreen from '@/app/index'
+import { SetupError } from '@/lib/supabase'
 import { fetchHome, type Status, type Story } from '@/lib/news'
 
 jest.mock('@/lib/news', () => ({ fetchHome: jest.fn(), fetchStory: jest.fn() }))
@@ -20,7 +21,7 @@ const story = (over: Partial<Story> = {}): Story => ({
   ...over,
 })
 const home = (stories: Story[], status: Partial<Status> = {}) => ({
-  stories, status: { lastCollectedAt: '2026-12-27T20:31:00Z', workerLastSeenAt: null, pendingCount: 0, ...status },
+  stories, status: { lastCollectedAt: '2026-12-27T20:31:00Z', workerLastSeenAt: null, pendingCount: 0, failedFeeds: [], ...status },
 })
 function deferred<T>() {
   let resolve!: (value: T) => void
@@ -133,8 +134,37 @@ test('banners가 반환한 문구를 모두 보여준다', async () => {
   mockFetchHome.mockResolvedValue(home([], { lastCollectedAt: '2026-12-25T20:31:00Z', pendingCount: 5 }))
   await renderHome()
   expect(await screen.findByText('수집이 멈췄습니다 · 마지막 성공 12월 26일 05:31')).toBeOnTheScreen()
-  expect(screen.getByText('요약 대기 5건 · 컴퓨터가 켜져 있는지 확인하세요')).toBeOnTheScreen()
+  expect(screen.getByText('요약 대기 5건 · 컴퓨터와 Ollama가 켜져 있는지 확인하세요')).toBeOnTheScreen()
   expect(screen.queryByText('표시할 소식이 없습니다')).toBeNull()
+})
+
+test('읽지 못한 매체는 경고 색으로 알리고 빈 목록 안내는 띄우지 않는다', async () => {
+  mockFetchHome.mockResolvedValue(home([], { lastCollectedAt: '2026-12-25T20:31:00Z', failedFeeds: ['openai', 'techcrunch'] }))
+  await renderHome()
+  const banner = await screen.findByText('일부 매체를 읽지 못했습니다 · OpenAI, TechCrunch')
+  const stale = screen.getByText(/수집이 멈췄습니다/)
+  expect(StyleSheet.flatten(banner.props.style)).toEqual(StyleSheet.flatten(stale.props.style))
+  expect(screen.queryByText('오늘은 새 소식이 없습니다')).toBeNull()
+  expect(screen.queryByText('표시할 소식이 없습니다')).toBeNull()
+})
+
+describe('배포용 빌드', () => {
+  const globals = globalThis as { __DEV__?: boolean }
+  beforeEach(() => { globals.__DEV__ = false })
+  afterEach(() => { globals.__DEV__ = true })
+
+  test('설정 오류는 내용을 보여준다', async () => {
+    mockFetchHome.mockRejectedValue(new SetupError('환경 변수가 잘못됐습니다'))
+    await renderHome()
+    expect(await screen.findByText('환경 변수가 잘못됐습니다')).toBeOnTheScreen()
+  })
+
+  test('그 밖의 오류는 내용을 보여주지 않는다', async () => {
+    mockFetchHome.mockRejectedValue(new Error('HTTP 500 detail'))
+    await renderHome()
+    expect(await screen.findByText('불러오지 못했습니다')).toBeOnTheScreen()
+    expect(screen.queryByText('HTTP 500 detail')).toBeNull()
+  })
 })
 
 test('소식도 배너도 없으면 빈 목록 안내가 보인다', async () => {

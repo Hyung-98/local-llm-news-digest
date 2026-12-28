@@ -4,7 +4,7 @@ export const SOURCE_NAME: Record<Source, string> = {
   techcrunch: 'TechCrunch', mit: 'MIT Technology Review', openai: 'OpenAI',
 }
 
-export type Banner = { kind: 'stale' | 'pending' | 'empty'; text: string }
+export type Banner = { kind: 'stale' | 'feeds' | 'pending' | 'empty'; text: string }
 
 const MINUTE_MS = 60 * 1000
 const HOUR_MS = 60 * MINUTE_MS
@@ -96,14 +96,20 @@ export function banners(status: Status, todayCount: number, now: Date): Banner[]
     result.push({ kind: 'stale', text: `수집이 멈췄습니다 · 마지막 성공 ${monthDay(kstDate(collected))} ${kstTime(collected)}` })
   }
 
+  if (status.failedFeeds.length > 0) {
+    const names = status.failedFeeds.map((source) => SOURCE_NAME[source]).join(', ')
+    result.push({ kind: 'feeds', text: `일부 매체를 읽지 못했습니다 · ${names}` })
+  }
+
   if (status.pendingCount > 0) {
     const seen = status.workerLastSeenAt
     const active = seen !== null && now.getTime() - Date.parse(seen) <= WORKER_ACTIVE_MS
     result.push({
       kind: 'pending',
-      text: `요약 대기 ${status.pendingCount}건 · ${active ? '처리 중' : '컴퓨터가 켜져 있는지 확인하세요'}`,
+      text: `요약 대기 ${status.pendingCount}건 · ${active ? '처리 중' : '컴퓨터와 Ollama가 켜져 있는지 확인하세요'}`,
     })
-  } else if (todayCount === 0 && collected && kstDate(collected) === kstDate(now)) {
+  } else if (todayCount === 0 && status.failedFeeds.length === 0 && collected && kstDate(collected) === kstDate(now)) {
+    // 읽지 못한 매체에 새 소식이 있을 수 있으면 없다고 하지 않는다.
     result.push({ kind: 'empty', text: '오늘은 새 소식이 없습니다' })
   }
   return result

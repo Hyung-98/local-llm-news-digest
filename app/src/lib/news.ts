@@ -7,7 +7,7 @@ export interface Story {
   id: number; titleKo: string; lines: string[]
   basis: 'body' | 'excerpt' | 'failed'; collectedOn: string; links: Link[] // 발행순
 }
-export interface Status { lastCollectedAt: string | null; workerLastSeenAt: string | null; pendingCount: number }
+export interface Status { lastCollectedAt: string | null; workerLastSeenAt: string | null; pendingCount: number; failedFeeds: Source[] }
 
 // articles는 공개된 열만 읽을 수 있다. '*'나 다른 열을 넣으면 요청 전체가 거부된다.
 const STORY_COLUMNS = 'id,title_ko,lines,basis,collected_on,articles(source,url,title_original,published_at,has_time)'
@@ -47,17 +47,18 @@ export async function fetchHome(now: Date): Promise<{ stories: Story[]; status: 
   const since = kstDate(new Date(now.getTime() - (HOME_DAYS - 1) * DAY_MS))
   const [stories, appStatus, pending] = await Promise.all([
     check(db.from('stories').select(STORY_COLUMNS).gte('collected_on', since)),
-    check(db.from('app_status').select('last_collected_at,worker_last_seen_at').eq('id', 1).single()),
+    check(db.from('app_status').select('last_collected_at,worker_last_seen_at,failed_feeds').eq('id', 1).single()),
     check(db.from('articles').select('id', { count: 'exact', head: true }).eq('status', 'pending')),
   ])
   if (pending.count === null) throw loadError('대기 건수를 받지 못했습니다')
-  const row = appStatus.data as { last_collected_at: string | null; worker_last_seen_at: string | null }
+  const row = appStatus.data as { last_collected_at: string | null; worker_last_seen_at: string | null; failed_feeds: Source[] }
   return {
     stories: (stories.data as unknown as StoryRow[]).map(toStory),
     status: {
       lastCollectedAt: row.last_collected_at,
       workerLastSeenAt: row.worker_last_seen_at,
       pendingCount: pending.count,
+      failedFeeds: row.failed_feeds,
     },
   }
 }

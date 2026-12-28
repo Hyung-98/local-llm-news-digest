@@ -33,7 +33,7 @@ beforeEach(() => {
     const table = url.pathname.split('/').pop() as Table
     if (table === failing) return json(method === 'HEAD' ? null : { code: '42501', message: 'permission denied' }, 401)
     if (table === 'articles') return json(null, 200, { 'content-range': '0-0/5' })
-    if (table === 'app_status') return json({ last_collected_at: '2026-12-26T20:31:00+00:00', worker_last_seen_at: null })
+    if (table === 'app_status') return json({ last_collected_at: '2026-12-26T20:31:00+00:00', worker_last_seen_at: null, failed_feeds: ['openai'] })
     return json(storyRows)
   })
 })
@@ -47,7 +47,7 @@ const requestFor = (table: Table) => {
 
 test('오늘 포함 7일의 소식과 상태를 세 번의 요청으로 가져온다', async () => {
   const home = await fetchHome(now)
-  expect(home.status).toEqual({ lastCollectedAt: '2026-12-26T20:31:00+00:00', workerLastSeenAt: null, pendingCount: 5 })
+  expect(home.status).toEqual({ lastCollectedAt: '2026-12-26T20:31:00+00:00', workerLastSeenAt: null, pendingCount: 5, failedFeeds: ['openai'] })
   expect(home.stories).toEqual([{
     id: 3, titleKo: '제목', lines: ['가', '나', '다'], basis: 'body', collectedOn: '2026-12-28',
     links: [
@@ -66,7 +66,7 @@ test('feed_text와 attempts를 요청하지 않는다', async () => {
   await fetchStory(3)
   const selects = requests.map((r) => `${r.url.pathname.split('/').pop()}:${r.url.searchParams.get('select')}`)
   expect(selects.sort()).toEqual([
-    'app_status:last_collected_at,worker_last_seen_at',
+    'app_status:last_collected_at,worker_last_seen_at,failed_feeds',
     'articles:id',
     `stories:id,title_ko,lines,basis,collected_on,${ARTICLE_COLUMNS}`,
     `stories:id,title_ko,lines,basis,collected_on,${ARTICLE_COLUMNS}`,
@@ -87,7 +87,7 @@ test('대기 건수를 받지 못하면 0으로 치지 않고 throw', async () =
   jest.mocked(globalThis.fetch).mockImplementation(async (input) => {
     const url = new URL(String(input))
     if (url.pathname.endsWith('/articles')) return json(null)
-    if (url.pathname.endsWith('/app_status')) return json({ last_collected_at: null, worker_last_seen_at: null })
+    if (url.pathname.endsWith('/app_status')) return json({ last_collected_at: null, worker_last_seen_at: null, failed_feeds: [] })
     return json([])
   })
   await expect(fetchHome(now)).rejects.toThrow('불러오기 실패')
