@@ -91,9 +91,9 @@ test('anon은 articles.feed_text와 attempts를 읽을 수 없다', async () => 
   }
 })
 
-test('anon은 세 테이블에 insert, update, delete할 수 없다', async () => {
+test.each(['anon', 'authenticated'])('%s은 세 테이블에 insert, update, delete할 수 없다', async (role) => {
   await saveStory(await insertArticle())
-  await db.exec('set role anon')
+  await db.exec(`set role ${role}`)
 
   const writes = {
     stories: [
@@ -189,4 +189,62 @@ test('failed가 아닌데 3줄이 아니면 저장이 거부된다', async () =>
   }
   expect(await rows('select id from public.stories')).toHaveLength(0)
   expect(await rows('select status from public.articles')).toEqual([{ status: 'pending' }])
+})
+
+test('failed가 아니면 NULL 줄, 2차원 배열, 빈 줄은 저장이 거부된다', async () => {
+  const id = await insertArticle()
+  const invalid = [
+    'array[null, null, null]::text[]',
+    `array['a', null, 'c']`,
+    `array[['a', 'b', 'c']]`,
+    `array['a', '', 'c']`,
+    `'{}'::text[]`,
+  ]
+
+  for (const lines of invalid) {
+    await expect(
+      db.query(`select public.save_story($1, '제목', ${lines}, 'body', 'm')`, [id]),
+      lines,
+    ).rejects.toMatchObject({ code: '23514' })
+  }
+  expect(await rows('select id from public.stories')).toHaveLength(0)
+})
+
+test.each(['done', 'skipped', 'failed'])(
+  'feed_text를 비우지 않으면 상태를 %s로 바꿀 수 없다',
+  async (status) => {
+    await insertArticle()
+
+    await expect(
+      db.query('update public.articles set status = $1', [status]),
+    ).rejects.toMatchObject({ code: '23514' })
+
+    await db.query(`update public.articles set status = $1, feed_text = ''`, [status])
+    expect(await rows('select status, feed_text from public.articles')).toEqual([
+      { status, feed_text: '' },
+    ])
+  },
+)
+
+test('anon과 authenticated는 시퀀스를 쓸 수 없다', async () => {
+  const sequences = ['stories_id_seq', 'articles_id_seq']
+
+  for (const role of ['anon', 'authenticated']) {
+    await db.exec(`set role ${role}`)
+    for (const name of sequences) {
+      await expectDenied(db.query(`select nextval('public.${name}')`), `sequence ${name}`)
+    }
+  }
+})
+
+test('세 테이블은 RLS가 켜져 있다', async () => {
+  expect(
+    await rows(`select relname, relrowsecurity from pg_class
+                where relnamespace = 'public'::regnamespace and relkind = 'r'
+                order by relname`),
+  ).toEqual([
+    { relname: 'app_status', relrowsecurity: true },
+    { relname: 'articles', relrowsecurity: true },
+    { relname: 'stories', relrowsecurity: true },
+  ])
 })

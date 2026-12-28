@@ -6,7 +6,12 @@ create table public.stories (
   model text not null,
   collected_on date not null,
   created_at timestamptz not null default now(),
-  check (basis = 'failed' or cardinality(lines) = 3)
+  -- CHECK는 NULL이면 통과한다. 다차원 배열에서 array_position은 오류라서 case로 순서를 정한다.
+  check (basis = 'failed' or case when array_ndims(lines) = 1 then
+    cardinality(lines) = 3
+    and array_position(lines, null) is null
+    and array_position(lines, '') is null
+  else false end)
 );
 
 create table public.articles (
@@ -21,7 +26,8 @@ create table public.articles (
   status text not null default 'pending'
     check (status in ('pending', 'done', 'skipped', 'failed')),
   attempts int not null default 0,
-  story_id bigint references public.stories (id)
+  story_id bigint references public.stories (id),
+  check (status = 'pending' or feed_text = '')
 );
 
 create table public.app_status (
@@ -44,6 +50,7 @@ create policy "public read" on public.articles for select to anon using (true);
 create policy "public read" on public.app_status for select to anon using (true);
 
 revoke all on public.stories, public.articles, public.app_status from anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;
 grant select on public.stories, public.app_status to anon;
 grant select (id, source, url, title_original, published_at, has_time,
               collected_on, status, story_id) on public.articles to anon;
