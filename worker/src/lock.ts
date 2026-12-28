@@ -39,25 +39,29 @@ function isRunning(pid: number | null): boolean {
 }
 
 // 재부팅 뒤에는 다른 프로세스가 같은 PID를 쓸 수 있어, 부팅 전에 만든 파일은 버린다.
-function isHeld(path: string, bootTime: number): boolean {
-  if (!isRunning(owner(path))) return false
+function inspect(path: string, bootTime: number): 'absent' | 'held' | 'stale' {
+  let writtenAt: number
   try {
-    return statSync(path).mtimeMs >= bootTime - BOOT_TOLERANCE_MS
-  } catch {
-    return false
+    writtenAt = statSync(path).mtimeMs
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 'absent'
+    throw error
   }
+  return isRunning(owner(path)) && writtenAt >= bootTime - BOOT_TOLERANCE_MS ? 'held' : 'stale'
 }
 
 // 낡은 잠금을 지우는 권한은 한 번에 한 실행만 갖는다. 그냥 지우면 남이 방금 만든 잠금을 지울 수 있다.
 function takeOver(path: string, bootTime: number): boolean {
   const guard = `${path}.takeover`
   if (!create(guard)) {
-    if (!isHeld(guard, bootTime)) rmSync(guard, { force: true })
+    if (inspect(guard, bootTime) === 'stale') rmSync(guard, { force: true })
     return false
   }
   try {
-    if (isHeld(path, bootTime)) return false
-    rmSync(path, { force: true })
+    const state = inspect(path, bootTime)
+    if (state === 'held') return false
+    // 그사이 풀린 잠금은 지우지 않는다. 지우면 방금 시작한 다른 실행의 잠금을 지울 수 있다.
+    if (state === 'stale') rmSync(path, { force: true })
     return create(path)
   } finally {
     rmSync(guard, { force: true })

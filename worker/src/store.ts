@@ -8,12 +8,15 @@ export interface PendingArticle {
 }
 export interface Candidate { storyId: number; titleKo: string; firstLine: string; originalTitles: string[] }
 
+// 서버에 닿지 못했다. 잠에서 깬 직후처럼 잠시 뒤면 풀릴 수 있다.
+export class NetworkError extends Error {}
+
 export interface Store {
   touch(): Promise<void>
   pending(): Promise<PendingArticle[]>
   usedByDay(days: string[]): Promise<Record<string, number>>
   skip(ids: number[]): Promise<void>
-  candidates(collectedOn: string): Promise<Candidate[]>
+  candidates(collectedOn: string): Promise<Candidate[]> // 최근 소식부터
   attach(articleId: number, storyId: number): Promise<void>
   saveStory(articleId: number, s: { titleKo: string; lines: string[]; basis: Basis | 'failed'; model: string }): Promise<void>
   addAttempt(articleId: number): Promise<number>
@@ -36,13 +39,13 @@ export function supabaseStore(url: string, secretKey: string, fetchFn?: typeof f
     global: fetchFn ? { fetch: fetchFn } : {},
   })
 
-  const fail = (op: string, detail: string) =>
-    new Error(`DB ${op} 실패: ${detail.replaceAll(secretKey, '[키]').replace(/\s+/g, ' ').slice(0, 200)}`)
+  const fail = (op: string, detail: string, Failure: new (message: string) => Error = Error) =>
+    new Failure(`DB ${op} 실패: ${detail.replaceAll(secretKey, '[키]').replace(/\s+/g, ' ').slice(0, 200)}`)
 
   async function check<R extends Result>(op: string, query: PromiseLike<R>): Promise<R> {
     const result = await query
     const { error, status } = result
-    if (error) throw fail(op, `HTTP ${status} ${error.code ?? ''} ${error.message ?? ''}`)
+    if (error) throw fail(op, `HTTP ${status} ${error.code ?? ''} ${error.message ?? ''}`, status === 0 ? NetworkError : Error)
     return result
   }
 
@@ -87,12 +90,14 @@ export function supabaseStore(url: string, secretKey: string, fetchFn?: typeof f
     },
 
     async candidates(collectedOn) {
+      // 밀린 기사는 최신 날짜부터 처리하므로 뒤 날짜의 소식도 본다.
       // 요약에 실패한 소식에 묶으면 새 기사가 요약 없이 가려진다.
       const { data } = await check('candidates', db.from('stories')
         .select('id,title_ko,lines,articles(title_original)')
         .gte('collected_on', addDays(collectedOn, -CANDIDATE_DAYS))
-        .lte('collected_on', collectedOn)
+        .lte('collected_on', addDays(collectedOn, CANDIDATE_DAYS))
         .neq('basis', 'failed')
+        .order('collected_on', { ascending: false })
         .order('id', { ascending: false }))
       return (data as unknown as StoryRow[]).map((r) => ({
         storyId: r.id,

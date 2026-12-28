@@ -2,7 +2,7 @@ import { writeFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import { FEEDS, parseFeed, type FeedItem, type Source } from '../../supabase/functions/_shared/feeds.ts'
 import { loadText, type Basis } from './extract.ts'
-import { ollama } from './llm.ts'
+import { ollama, type Generate } from './llm.ts'
 import { summarize, type Summary } from './summarize.ts'
 
 const PER_FEED: Record<Source, number> = { techcrunch: 4, mit: 3, openai: 3 }
@@ -60,6 +60,32 @@ function timestamp(at: Date): string {
   return `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}`
 }
 
+// 모델을 번갈아 올리지 않도록 모델별로 모든 기사를 처리한다. 오래 걸리므로 모델이 끝날 때마다 저장한다.
+export async function compareModels(d: {
+  models: string[]
+  articles: (ArticleReport & { text: string })[]
+  genFor: (model: string) => Generate
+  save: (finished: string[]) => Promise<void>
+}): Promise<void> {
+  const { models, articles, genFor, save } = d
+  for (const [m, model] of models.entries()) {
+    const gen = genFor(model)
+    for (const [i, article] of articles.entries()) {
+      console.log(`${model} ${i + 1}/${articles.length}`)
+      const started = performance.now()
+      const seconds = () => (performance.now() - started) / 1000
+      try {
+        const summary = await summarize(gen, article)
+        article.results.push({ summary, seconds: seconds() })
+      } catch (error) {
+        article.results.push({ error: reason(error), seconds: seconds() })
+        console.error(`  실패: ${reason(error)}`)
+      }
+    }
+    await save(models.slice(0, m + 1))
+  }
+}
+
 async function main(models: string[]): Promise<void> {
   if (models.length === 0) {
     console.error('사용법: npm run compare -- 모델1 모델2 …')
@@ -87,25 +113,13 @@ async function main(models: string[]): Promise<void> {
   }
 
   const url = process.env.OLLAMA_URL || 'http://127.0.0.1:11434'
-  // 모델을 번갈아 올리지 않도록 모델별로 모든 기사를 처리한다.
-  for (const model of models) {
-    const gen = ollama({ url, model })
-    for (const [i, article] of articles.entries()) {
-      console.log(`${model} ${i + 1}/${articles.length}`)
-      const started = performance.now()
-      const seconds = () => (performance.now() - started) / 1000
-      try {
-        const summary = await summarize(gen, article)
-        article.results.push({ summary, seconds: seconds() })
-      } catch (error) {
-        article.results.push({ error: reason(error), seconds: seconds() })
-        console.error(`  실패: ${reason(error)}`)
-      }
-    }
-  }
-
   const file = `compare-${timestamp(new Date())}.md`
-  await writeFile(file, formatReport(models, articles, notes))
+  await compareModels({
+    models,
+    articles,
+    genFor: (model) => ollama({ url, model }),
+    save: (finished) => writeFile(file, formatReport(finished, articles, notes)),
+  })
   console.log(`${file}에 저장했다`)
 }
 

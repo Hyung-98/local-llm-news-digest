@@ -1,11 +1,11 @@
 import { z } from 'zod'
 import { clip } from '../../supabase/functions/_shared/feeds.ts'
-import type { Generate } from './llm.ts'
+import { estimateTokens, PROMPT_TOKENS, type Generate } from './llm.ts'
 import type { Candidate } from './store.ts'
 import { wrapArticle } from './summarize.ts'
 
 const MAX_TEXT = 500
-// 후보가 많아도 num_ctx를 넘기지 않게 원제는 몇 개만 짧게 보낸다.
+// 한 소식에 원문이 많아도 다른 후보의 자리를 뺏지 않게 원제는 몇 개만 짧게 보낸다.
 const MAX_TITLES = 3
 const MAX_TITLE = 120
 
@@ -31,17 +31,29 @@ const oneLine = (c: Candidate) => {
   return `[${c.storyId}] ${[c.titleKo, c.firstLine, ...titles].join(' | ')}`.replaceAll('<', '‹')
 }
 
+const buildPrompt = (lines: string[], article: string) =>
+  `<candidates>\n${lines.join('\n')}\n</candidates>\n\n${article}`
+
+// c는 최근 소식부터 온다. 예산을 넘으면 뒤쪽의 오래된 후보를 뺀다.
 export async function findSameStory(
   gen: Generate,
   a: { title: string; text: string },
   c: Candidate[],
 ): Promise<number | null> {
   if (c.length === 0) return null
-  const user = `<candidates>\n${c.map(oneLine).join('\n')}\n</candidates>\n\n${
-    wrapArticle({ title: a.title, text: clip(a.text, MAX_TEXT) })}`
+  const article = wrapArticle({ title: a.title, text: clip(a.text, MAX_TEXT) })
+  let room = PROMPT_TOKENS - estimateTokens(SYSTEM + buildPrompt([], article))
+  const lines: string[] = []
+  for (const candidate of c) {
+    const line = oneLine(candidate)
+    room -= estimateTokens(`${line}\n`)
+    if (room < 0) break
+    lines.push(line)
+  }
+  const shown = c.slice(0, lines.length)
   let raw: unknown
   try {
-    raw = await gen({ system: SYSTEM, user, schema: SCHEMA })
+    raw = await gen({ system: SYSTEM, user: buildPrompt(lines, article), schema: SCHEMA })
   } catch (error) {
     if (error instanceof SyntaxError) return null
     throw error
@@ -49,5 +61,5 @@ export async function findSameStory(
   const result = verdict.safeParse(raw)
   if (!result.success || !result.data.confident) return null
   const { storyId } = result.data
-  return c.some((candidate) => candidate.storyId === storyId) ? storyId : null
+  return shown.some((candidate) => candidate.storyId === storyId) ? storyId : null
 }

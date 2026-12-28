@@ -20,7 +20,7 @@ function memory(articles: PendingArticle[], stories: Candidate[] = []) {
     pending: async () => [...pending.values()].map((a) => ({ ...a })),
     usedByDay: async () => ({}),
     skip: async (ids: number[]) => { for (const id of ids) { skipped.push(id); pending.delete(id) } },
-    candidates: async () => [...candidates],
+    candidates: vi.fn(async (_collectedOn: string) => [...candidates]),
     attach: async (articleId: number, storyId: number) => { attached.push([articleId, storyId]); pending.delete(articleId) },
     saveStory: async (articleId: number, s: Parameters<Store['saveStory']>[1]) => {
       saved.push({ articleId, s })
@@ -32,12 +32,16 @@ function memory(articles: PendingArticle[], stories: Candidate[] = []) {
   return { store, pending, saved, attached, skipped }
 }
 
-const load = async () => ({ text: '본문', basis: 'body' as const })
+const TEXT = '모델이 충분히 요약할 만큼 긴 본문이다. '.repeat(3)
+const NOW = new Date('2026-12-28T00:00:00Z')
+const load = async () => ({ text: TEXT, basis: 'body' as const })
 const isDedupe = (req: { system: string }) => req.system.includes('같은 사건')
 // 판정 요청에는 same, 요약 요청에는 summary를 돌려준다.
 const model = (same: number | null = null): Generate => async (req) =>
   isDedupe(req) ? { storyId: same, confident: same !== null } : summary
-const go = (store: Store, gen: Generate) => run({ store, gen, model: 'm', load })
+const healthy = async () => {}
+const go = (store: Store, gen: Generate, over: Partial<Parameters<typeof run>[0]> = {}) =>
+  run({ store, gen, probe: healthy, model: 'm', load, now: NOW, ...over })
 
 describe('run', () => {
   test('새 사건은 요약을 저장', async () => {
@@ -100,29 +104,51 @@ describe('run', () => {
     },
   )
 
+  const stalled = new LlmStalledError('Ollama 오류 응답(HTTP 500): boom')
+
   test.each([['요약', false], ['같은 사건 판정', true]])(
-    '시간 초과나 5xx는 그 기사만 1회 세고 멈춘다 (%s)',
+    '모델이 멈춰도 확인 요청이 되면 그 기사만 1회 세고 계속한다 (%s)',
     async (_, onDedupe) => {
       const m = memory([article(1), article(2)], existing)
-      const result = await go(m.store, failing(new LlmStalledError('시간 초과'), onDedupe))
-      expect(result).toMatchObject({ failed: 0, stopped: true, reason: '시간 초과' })
+      const gen: Generate = async (req) => {
+        if (req.user.includes('Title 1') && isDedupe(req) === onDedupe) throw stalled
+        return model()(req)
+      }
+      const probe = vi.fn(healthy)
+      await expect(go(m.store, gen, { probe })).resolves.toEqual({ done: 1, attached: 0, failed: 0, stopped: false })
+      expect(probe).toHaveBeenCalledOnce()
       expect(m.store.addAttempt.mock.calls).toEqual([[1]])
-      expect([...m.pending.keys()]).toEqual([1, 2])
+      expect(m.saved.map((s) => s.articleId)).toEqual([2])
     },
   )
 
-  test('시간 초과가 세 번째면 failed로 저장하고 멈춘다', async () => {
+  test('확인 요청도 실패하면 시도 횟수를 늘리지 않고 멈추며, 두 원인을 모두 알린다', async () => {
     const m = memory([article(1, { attempts: 2 }), article(2)])
-    const result = await go(m.store, failing(new LlmStalledError('시간 초과')))
-    expect(result).toMatchObject({ failed: 1, stopped: true })
+    const probe = async () => { throw new LlmUnavailableError('Ollama 연결 거부') }
+    const result = await go(m.store, failing(stalled), { probe })
+    expect(result).toMatchObject({ failed: 0, stopped: true })
+    expect(result.reason).toContain('HTTP 500')
+    expect(result.reason).toContain('Ollama 연결 거부')
+    expect(m.store.addAttempt).not.toHaveBeenCalled()
+    expect([...m.pending.keys()]).toEqual([1, 2])
+  })
+
+  test('연결 거부처럼 원인이 분명하면 확인 요청을 보내지 않는다', async () => {
+    const probe = vi.fn(healthy)
+    await go(memory([article(1)]).store, failing(new LlmUnavailableError('꺼짐')), { probe })
+    expect(probe).not.toHaveBeenCalled()
+  })
+
+  test('확인 요청이 되는 세 번째 실패는 failed로 저장하고 계속한다', async () => {
+    const m = memory([article(1, { attempts: 2 })])
+    await expect(go(m.store, failing(stalled))).resolves.toMatchObject({ failed: 1, stopped: false })
     expect(m.saved[0].s.basis).toBe('failed')
-    expect([...m.pending.keys()]).toEqual([2])
   })
 
   test.each(['candidates', 'saveStory', 'attach'] as const)('%s의 DB 오류는 던지고 시도 횟수에 넣지 않는다', async (method) => {
     const m = memory([article(1)], existing)
-    m.store[method] = async () => { throw new Error('DB 오류') }
-    await expect(go(m.store, model(method === 'attach' ? 5 : null))).rejects.toThrow('DB 오류')
+    const broken = { ...m.store, [method]: async () => { throw new Error('DB 오류') } }
+    await expect(go(broken, model(method === 'attach' ? 5 : null))).rejects.toThrow('DB 오류')
     expect(m.store.addAttempt).not.toHaveBeenCalled()
   })
 
@@ -132,20 +158,72 @@ describe('run', () => {
     expect(m.saved[0].s.titleKo).toBe('새 모델')
   })
 
-  test('대기 기사가 없어도 touch는 호출된다', async () => {
-    const m = memory([])
-    await expect(go(m.store, model())).resolves.toEqual({ done: 0, attached: 0, failed: 0, stopped: false })
-    expect(m.store.touch).toHaveBeenCalledOnce()
+  test('같은 사건 후보는 기사의 수집일로 찾는다', async () => {
+    const m = memory([article(1), article(2, { collectedOn: '2026-12-26' })])
+    await go(m.store, model())
+    expect(m.store.candidates.mock.calls).toEqual([['2026-12-28'], ['2026-12-26']])
   })
 
-  test('긴 실행이 멈춘 것으로 보이지 않게 기사마다 먼저 touch한다', async () => {
-    const m = memory([article(1), article(2)])
+  test('KST 오늘을 기준으로 앱에 안 보이는 날짜의 기사는 요약하지 않고 skip한다', async () => {
+    const m = memory([article(1, { collectedOn: '2026-12-22' }), article(2, { collectedOn: '2026-12-23' })])
+    // KST 12월 29일 00:00
+    await expect(go(m.store, model(), { now: new Date('2026-12-28T15:00:00Z') })).resolves.toMatchObject({ done: 1 })
+    expect(m.skipped).toEqual([1])
+  })
+
+  test.each([['', 0], [`  ${'가'.repeat(39)}\n `, 0], ['가'.repeat(40), 1]])(
+    '읽을 글이 40자 미만이면 모델에 묻지 않고 바로 failed로 저장한다 (%#)',
+    async (text, done) => {
+      const m = memory([article(1)], existing)
+      const gen = vi.fn(model())
+      const result = await go(m.store, gen, { load: async () => ({ text, basis: 'excerpt' }) })
+      expect(result).toEqual({ done, attached: 0, failed: 1 - done, stopped: false })
+      if (done) return
+      expect(gen).not.toHaveBeenCalled()
+      expect(m.store.addAttempt).not.toHaveBeenCalled()
+      expect(m.saved).toEqual([{ articleId: 1, s: { titleKo: 'Title 1', lines: [], basis: 'failed', model: 'm' } }])
+    },
+  )
+})
+
+describe('실행 신호(touch)', () => {
+  test('대기 기사가 없으면 바로 남기고, 모델을 기다리지 않는다', async () => {
+    const m = memory([])
+    const modelReady = vi.fn(async () => null)
+    await expect(go(m.store, model(), { modelReady })).resolves.toEqual({ done: 0, attached: 0, failed: 0, stopped: false })
+    expect(m.store.touch).toHaveBeenCalledOnce()
+    expect(modelReady).not.toHaveBeenCalled()
+  })
+
+  test('요약, 연결, 최종 실패를 저장한 뒤에만 남긴다', async () => {
+    const m = memory([article(1), article(2), article(3, { attempts: 2 }), article(4)])
+    const gen: Generate = async (req) => {
+      if (req.user.includes('Title 3') || req.user.includes('Title 4')) return {}
+      return isDedupe(req) ? { storyId: 101, confident: true } : summary
+    }
     const events: string[] = []
     m.store.touch.mockImplementation(async () => { events.push('touch') })
-    await run({
-      store: m.store, gen: model(), model: 'm',
-      load: async (url) => { events.push(url); return load() },
-    })
-    expect(events).toEqual(['touch', 'touch', 'https://e.com/1', 'touch', 'https://e.com/2'])
+    const result = await go(m.store, gen, { load: async (url) => { events.push(url.slice(-1)); return load() } })
+    expect(result).toMatchObject({ done: 1, attached: 1, failed: 1 })
+    expect(events).toEqual(['1', 'touch', '2', 'touch', '3', 'touch', '4'])
+  })
+
+  test('Ollama가 꺼져 있거나 건너뛰기만 했으면 남기지 않는다', async () => {
+    const off = memory([article(1)])
+    await go(off.store, async () => { throw new LlmUnavailableError('꺼짐') })
+    expect(off.store.touch).not.toHaveBeenCalled()
+    const old = memory([article(1, { collectedOn: '2026-12-01' })])
+    await go(old.store, model())
+    expect(old.skipped).toEqual([1])
+    expect(old.store.touch).not.toHaveBeenCalled()
+  })
+
+  test('모델이 준비되지 않으면 기사를 건드리지 않고 멈춘다', async () => {
+    const m = memory([article(1)])
+    const gen = vi.fn(model())
+    const result = await go(m.store, gen, { modelReady: async () => 'Ollama 연결 거부' })
+    expect(result).toEqual({ done: 0, attached: 0, failed: 0, stopped: true, reason: 'Ollama 연결 거부' })
+    expect(gen).not.toHaveBeenCalled()
+    expect(m.store.touch).not.toHaveBeenCalled()
   })
 })

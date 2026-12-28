@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { supabaseStore } from '../worker/src/store.ts'
+import { NetworkError, supabaseStore } from '../worker/src/store.ts'
 
 const KEY = 'sb_secret_test123'
 
@@ -84,7 +84,7 @@ describe('supabaseStore', () => {
     expect(calls.map((c) => c.query.id.split(',').length)).toEqual([200, 200, 50])
   })
 
-  test('candidates는 수집일 3일 전부터 당일까지의 성공한 소식', async () => {
+  test('candidates는 수집일이 최근인 소식부터 읽는다', async () => {
     const { store, calls } = setup(json([
       { id: 9, title_ko: '제목', lines: ['첫 줄', '둘', '셋'], articles: [{ title_original: 'A' }, { title_original: 'B' }] },
     ]))
@@ -95,18 +95,36 @@ describe('supabaseStore', () => {
     expect(calls[0].query).toMatchObject({
       select: 'id,title_ko,lines,articles(title_original)',
       basis: 'neq.failed',
-      order: 'id.desc',
+      order: 'collected_on.desc,id.desc',
     })
   })
 
-  test('candidates의 날짜 범위', async () => {
+  test('candidates는 수집일 앞뒤 3일을 본다', async () => {
     const urls: string[] = []
     const store = supabaseStore('https://p.supabase.co', KEY, async (input) => {
       urls.push(String(input))
       return Response.json([])
     })
     await store.candidates('2027-01-02')
-    expect(new URL(urls[0]).searchParams.getAll('collected_on')).toEqual(['gte.2026-12-30', 'lte.2027-01-02'])
+    expect(new URL(urls[0]).searchParams.getAll('collected_on')).toEqual(['gte.2026-12-30', 'lte.2027-01-05'])
+  })
+
+  test('서버에 닿지 못한 오류만 NetworkError', async () => {
+    vi.useFakeTimers()
+    try {
+      const offline = supabaseStore('https://p.supabase.co', KEY, async () => { throw new TypeError('fetch failed') })
+      const failed = expect(offline.pending()).rejects.toThrow(NetworkError)
+      await vi.runAllTimersAsync()
+      await failed
+    } finally {
+      vi.useRealTimers()
+    }
+    for (const status of [401, 404, 500]) {
+      const { store } = setup(() => Response.json({ message: 'x' }, { status }))
+      const error = await store.pending().catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(Error)
+      expect(error).not.toBeInstanceOf(NetworkError)
+    }
   })
 
   test('attach', async () => {
