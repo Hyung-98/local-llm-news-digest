@@ -1,14 +1,15 @@
 import { kstDate } from '../../supabase/functions/_shared/dates.ts'
 import { clip } from '../../supabase/functions/_shared/feeds.ts'
+import { classify, defaultKind, type Kind } from './classify.ts'
 import { findSameStory } from './dedupe.ts'
 import type { loadText } from './extract.ts'
 import { LlmStalledError, LlmUnavailableError, type Generate } from './llm.ts'
-import { planBatch } from './plan.ts'
+import { hasRoom, planBatch } from './plan.ts'
 import type { PendingArticle, Store } from './store.ts'
 import { summarize, type Summary } from './summarize.ts'
 
 const MAX_ATTEMPTS = 3
-const MIN_TEXT = 40 // 이보다 짧으면 모델이 지어낼 수밖에 없다
+export const MIN_TEXT = 40 // 이보다 짧으면 모델이 지어낼 수밖에 없다
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
@@ -25,8 +26,8 @@ export async function run(d: {
   const { store, gen, probe, model, load, modelReady = async () => null, now = new Date(), log = () => {} } = d
   const counts = { done: 0, attached: 0, failed: 0 }
 
-  async function saveFailed(a: PendingArticle): Promise<void> {
-    await store.saveStory(a.id, { titleKo: a.title, lines: [], basis: 'failed', model })
+  async function saveFailed(a: PendingArticle, kind: Kind): Promise<void> {
+    await store.saveStory(a.id, { titleKo: a.title, lines: [], basis: 'failed', model, kind })
     counts.failed++
     await store.touch()
   }
@@ -51,36 +52,72 @@ export async function run(d: {
   }
 
   const days = [...new Set(pending.map((a) => a.collectedOn))]
-  const plan = planBatch(pending, await store.usedByDay(days), kstDate(now))
+  const used = await store.usedByDay(days)
+  const plan = planBatch(pending, used, kstDate(now))
   if (plan.skip.length > 0) await store.skip(plan.skip)
   if (plan.process.length > 0) {
     const reason = await modelReady()
     if (reason !== null) return { ...counts, stopped: true, reason }
   }
 
+  // 이번에 실패해 다시 시도할 기사도 자리를 차지한다.
+  const take = (a: PendingArticle, kind: Kind) => {
+    used[a.collectedOn] ??= { news: 0, info: 0 }
+    used[a.collectedOn][kind]++
+  }
+
+  // 멈춰야 하면 이유를, 이 기사만 넘어가면 되면 null을 돌려준다.
+  async function modelFailed(a: PendingArticle, kind: Kind, error: unknown): Promise<string | null> {
+    const reason = await modelProblem(error)
+    if (reason !== null) return reason
+    take(a, kind)
+    log(`기사 ${a.id} 처리 실패: ${messageOf(error)}`)
+    if ((await store.addAttempt(a.id)) >= MAX_ATTEMPTS) await saveFailed(a, kind)
+    return null
+  }
+
   for (const article of plan.process) {
     const { text, basis } = await load(article.url, article.feedText)
     if (text.trim().length < MIN_TEXT) {
       log(`기사 ${article.id} 처리 실패: 읽을 수 있는 글이 없다`)
-      await saveFailed(article)
+      const kind = defaultKind(article.source)
+      if (hasRoom(used, article.collectedOn, kind)) {
+        take(article, kind)
+        await saveFailed(article, kind)
+      } else {
+        await store.skip([article.id])
+      }
       continue
     }
-    const candidates = await store.candidates(article.collectedOn)
-    const input = { title: article.title, text }
+    const input = { source: article.source, title: article.title, text }
 
-    // 여기서는 모델 호출만 잡는다. DB 오류는 시도 횟수에 넣지 않고 던진다.
+    // 모델 호출만 잡는다. DB 오류는 시도 횟수에 넣지 않고 던진다.
+    let kind = defaultKind(article.source)
+    try {
+      kind = await classify(gen, input)
+    } catch (error) {
+      const reason = await modelFailed(article, kind, error)
+      if (reason !== null) return { ...counts, stopped: true, reason }
+      continue
+    }
+    if (!hasRoom(used, article.collectedOn, kind)) {
+      await store.skip([article.id])
+      continue
+    }
+
+    // 뉴스와 정보글을 한 소식으로 묶지 않도록 같은 분류의 소식하고만 비교한다.
+    const candidates = await store.candidates(article.collectedOn, kind)
     let same: number | null
     let summary: Summary | undefined
     try {
       same = await findSameStory(gen, input, candidates)
-      if (same === null) summary = await summarize(gen, input)
+      if (same === null) summary = await summarize(gen, input, kind)
     } catch (error) {
-      const reason = await modelProblem(error)
+      const reason = await modelFailed(article, kind, error)
       if (reason !== null) return { ...counts, stopped: true, reason }
-      log(`기사 ${article.id} 처리 실패: ${messageOf(error)}`)
-      if ((await store.addAttempt(article.id)) >= MAX_ATTEMPTS) await saveFailed(article)
       continue
     }
+    take(article, kind)
 
     if (summary) {
       // Postgres는 NUL을 거부해서, 남겨 두면 저장이 매번 실패한다.
@@ -89,6 +126,7 @@ export async function run(d: {
         lines: summary.lines.map((line) => clip(line, line.length)),
         basis,
         model,
+        kind,
       })
       counts.done++
     } else {

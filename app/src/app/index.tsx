@@ -3,12 +3,13 @@ import { AppState, Platform, Pressable, RefreshControl, SectionList, StyleSheet,
 import { useRouter } from 'expo-router'
 import { AppText } from '@/components/app-text'
 import { FullScreenMessage, LoadError, Loading } from '@/components/load-state'
+import { KindTabs } from '@/components/kind-tabs'
 import { StatusBanner } from '@/components/status-banner'
 import { StoryCard } from '@/components/story-card'
-import { fetchHome } from '@/lib/news'
+import { fetchHome, type Kind } from '@/lib/news'
 import { useTheme } from '@/lib/theme'
 import { useLoad } from '@/lib/use-load'
-import { banners, groupByDay, headerLabel, todayCount } from '@/lib/view-model'
+import { banners, groupByDay, headerLabel, KIND_NAME, todayCount } from '@/lib/view-model'
 
 export default function HomeScreen() {
   const router = useRouter()
@@ -16,6 +17,7 @@ export default function HomeScreen() {
   const { data, error, loading, now, reload } = useLoad(fetchHome)
   // 앱으로 돌아와 저절로 불러올 때는 새로고침 표시를 띄우지 않는다.
   const [requested, setRequested] = useState(false)
+  const [kind, setKind] = useState<Kind>('news')
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -36,9 +38,10 @@ export default function HomeScreen() {
     return <FullScreenMessage><LoadError centered error={error} onRetry={refresh} /></FullScreenMessage>
   }
 
-  const { stories, status } = data
+  const { status } = data
+  const stories = data.stories.filter((story) => story.kind === kind)
   const today = todayCount(stories, now)
-  const notices = banners(status, today, now)
+  const notices = banners(status, today, now, kind)
   return (
     <SectionList
       testID="home-list"
@@ -52,6 +55,7 @@ export default function HomeScreen() {
       }
       ListHeaderComponent={
         <View style={styles.header}>
+          <KindTabs value={kind} onChange={setKind} />
           <View style={styles.top}>
             <AppText color="secondary" style={styles.updated}>{headerLabel(status, today, now)}</AppText>
             {/* 웹에는 당겨서 새로고침이 없다. */}
@@ -71,7 +75,7 @@ export default function HomeScreen() {
         </View>
       }
       ListEmptyComponent={
-        notices.length === 0 ? <AppText color="secondary" style={styles.empty}>표시할 소식이 없습니다</AppText> : undefined
+        notices.length === 0 ? <AppText color="secondary" style={styles.empty}>{`표시할 ${KIND_NAME[kind]}${kind === 'news' ? '가' : '이'} 없습니다`}</AppText> : undefined
       }
       renderSectionHeader={({ section }) => (
         <AppText accessibilityRole="header" style={styles.day}>{section.title}</AppText>

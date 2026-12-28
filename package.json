@@ -9,6 +9,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "compare": "tsx --env-file-if-exists=.env worker/src/compare.ts",
+    "try-split": "tsx --env-file-if-exists=.env worker/src/try-split.ts",
     "worker": "tsx --env-file=.env worker/src/main.ts"
   },
   "dependencies": {

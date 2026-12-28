@@ -6,4 +6,5 @@ node_modules/
 worker/.lock*
 worker/worker.log
 compare-*.md
+split-*.md
 .DS_Store

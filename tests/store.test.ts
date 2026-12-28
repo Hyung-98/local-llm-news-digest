@@ -32,16 +32,16 @@ describe('supabaseStore', () => {
 
   test('pending은 최신순으로 읽어 이름을 바꾼다', async () => {
     const { store, calls } = setup(json([{
-      id: 1, url: 'u', title_original: 't', feed_text: 'f', published_at: 'p', collected_on: 'c', attempts: 2,
+      id: 1, source: 'mit', url: 'u', title_original: 't', feed_text: 'f', published_at: 'p', collected_on: 'c', attempts: 2,
     }]))
     await expect(store.pending()).resolves.toEqual([
-      { id: 1, url: 'u', title: 't', feedText: 'f', publishedAt: 'p', collectedOn: 'c', attempts: 2 },
+      { id: 1, source: 'mit', url: 'u', title: 't', feedText: 'f', publishedAt: 'p', collectedOn: 'c', attempts: 2 },
     ])
     expect(calls[0]).toMatchObject({
       method: 'GET',
       path: '/rest/v1/articles',
       query: {
-        select: 'id,url,title_original,feed_text,published_at,collected_on,attempts',
+        select: 'id,source,url,title_original,feed_text,published_at,collected_on,attempts',
         status: 'eq.pending',
         order: 'collected_on.desc,published_at.desc',
         limit: '1000',
@@ -50,15 +50,20 @@ describe('supabaseStore', () => {
   })
 
   test('usedByDay는 행을 읽지 않고 정확한 개수를 센다', async () => {
-    const { store, calls } = setup(count(14), count(1200))
-    await expect(store.usedByDay(['2026-12-28', '2026-12-27'])).resolves.toEqual({ '2026-12-28': 14, '2026-12-27': 1200 })
+    const { store, calls } = setup(count(14), count(2), count(1200), count(0))
+    await expect(store.usedByDay(['2026-12-28', '2026-12-27'])).resolves.toEqual({
+      '2026-12-28': { news: 14, info: 2 }, '2026-12-27': { news: 1200, info: 0 },
+    })
     expect(calls[0]).toMatchObject({
       method: 'HEAD',
       path: '/rest/v1/articles',
-      query: { collected_on: 'eq.2026-12-28', status: 'in.(done,failed)' },
+      query: {
+        select: 'id,stories!inner(kind)', collected_on: 'eq.2026-12-28', status: 'in.(done,failed)', 'stories.kind': 'eq.news',
+      },
     })
     expect(calls[0].headers.get('prefer')).toContain('count=exact')
-    expect(calls[1].query.collected_on).toBe('eq.2026-12-27')
+    expect(calls[1].query['stories.kind']).toBe('eq.info')
+    expect(calls[2].query.collected_on).toBe('eq.2026-12-27')
   })
 
   test('개수를 받지 못하면 오류', async () => {
@@ -88,13 +93,14 @@ describe('supabaseStore', () => {
     const { store, calls } = setup(json([
       { id: 9, title_ko: '제목', lines: ['첫 줄', '둘', '셋'], articles: [{ title_original: 'A' }, { title_original: 'B' }] },
     ]))
-    await expect(store.candidates('2027-01-02')).resolves.toEqual([
+    await expect(store.candidates('2027-01-02', 'info')).resolves.toEqual([
       { storyId: 9, titleKo: '제목', firstLine: '첫 줄', originalTitles: ['A', 'B'] },
     ])
     expect(calls[0]).toMatchObject({ method: 'GET', path: '/rest/v1/stories' })
     expect(calls[0].query).toMatchObject({
       select: 'id,title_ko,lines,articles(title_original)',
       basis: 'neq.failed',
+      kind: 'eq.info',
       order: 'collected_on.desc,id.desc',
     })
   })
@@ -105,7 +111,7 @@ describe('supabaseStore', () => {
       urls.push(String(input))
       return Response.json([])
     })
-    await store.candidates('2027-01-02')
+    await store.candidates('2027-01-02', 'info')
     expect(new URL(urls[0]).searchParams.getAll('collected_on')).toEqual(['gte.2026-12-30', 'lte.2027-01-05'])
   })
 
@@ -140,11 +146,11 @@ describe('supabaseStore', () => {
 
   test('saveStory는 save_story를 부른다', async () => {
     const { store, calls } = setup(json(11))
-    await store.saveStory(1, { titleKo: 'Title', lines: [], basis: 'failed', model: 'm' })
+    await store.saveStory(1, { titleKo: 'Title', lines: [], basis: 'failed', model: 'm', kind: 'info' })
     expect(calls[0]).toMatchObject({
       method: 'POST',
       path: '/rest/v1/rpc/save_story',
-      body: { p_article_id: 1, p_title_ko: 'Title', p_lines: [], p_basis: 'failed', p_model: 'm' },
+      body: { p_article_id: 1, p_title_ko: 'Title', p_lines: [], p_basis: 'failed', p_model: 'm', p_kind: 'info' },
     })
   })
 
@@ -165,9 +171,9 @@ describe('supabaseStore', () => {
     ['pending', (s: ReturnType<typeof setup>['store']) => s.pending()],
     ['usedByDay', (s: ReturnType<typeof setup>['store']) => s.usedByDay(['2026-12-28'])],
     ['skip', (s: ReturnType<typeof setup>['store']) => s.skip([1])],
-    ['candidates', (s: ReturnType<typeof setup>['store']) => s.candidates('2026-12-28')],
+    ['candidates', (s: ReturnType<typeof setup>['store']) => s.candidates('2026-12-28', 'news')],
     ['attach', (s: ReturnType<typeof setup>['store']) => s.attach(1, 2)],
-    ['saveStory', (s: ReturnType<typeof setup>['store']) => s.saveStory(1, { titleKo: 't', lines: [], basis: 'failed', model: 'm' })],
+    ['saveStory', (s: ReturnType<typeof setup>['store']) => s.saveStory(1, { titleKo: 't', lines: [], basis: 'failed', model: 'm', kind: 'news' })],
     ['addAttempt', (s: ReturnType<typeof setup>['store']) => s.addAttempt(1)],
   ])('%s의 DB 오류는 키를 가린 짧은 메시지로 던진다', async (name, call) => {
     const { store } = setup(() => Response.json({ code: '42501', message: `denied ${KEY} ${'x'.repeat(500)}` }, { status: 401 }))

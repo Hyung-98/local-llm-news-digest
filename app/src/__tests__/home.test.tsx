@@ -12,7 +12,7 @@ const mockFetchHome = jest.mocked(fetchHome)
 const NOW = new Date('2026-12-28T00:00:00Z') // KST 09:00
 
 const story = (over: Partial<Story> = {}): Story => ({
-  id: 7, titleKo: '한국어 제목', lines: ['첫째 줄이다.', '둘째 줄이다.', '셋째 줄이다.'], basis: 'body',
+  id: 7, kind: 'news', titleKo: '한국어 제목', lines: ['첫째 줄이다.', '둘째 줄이다.', '셋째 줄이다.'], basis: 'body',
   collectedOn: '2026-12-28',
   links: [{
     source: 'techcrunch', url: 'https://example.com/a', titleOriginal: 'Original title',
@@ -58,6 +58,22 @@ test('카드에 한국어 제목, 첫 줄, 출처, 시각만 보인다', async (
   expect(screen.getByText('오늘 05:31 업데이트 · 1건')).toBeOnTheScreen()
   expect(screen.queryByText('둘째 줄이다.')).toBeNull()
   expect(screen.queryByText('Original title')).toBeNull()
+})
+
+test('뉴스 탭으로 시작하고, 정보글 탭에는 정보글과 그 건수만 보인다', async () => {
+  mockFetchHome.mockResolvedValue(home([
+    story(), story({ id: 8, titleKo: '뉴스 둘' }), story({ id: 9, kind: 'info', titleKo: '사용법 정리' }),
+  ]))
+  await renderHome()
+  expect(await screen.findByText('뉴스 둘')).toBeOnTheScreen()
+  expect(screen.queryByText('사용법 정리')).toBeNull()
+  expect(screen.getByText('오늘 05:31 업데이트 · 2건')).toBeOnTheScreen()
+  expect(screen.getByRole('tab', { name: '뉴스' })).toBeSelected()
+  await userEvent.press(screen.getByRole('tab', { name: '정보글' }))
+  expect(screen.getByText('사용법 정리')).toBeOnTheScreen()
+  expect(screen.queryByText('뉴스 둘')).toBeNull()
+  expect(screen.getByText('오늘 05:31 업데이트 · 1건')).toBeOnTheScreen()
+  expect(screen.getByRole('tab', { name: '정보글' })).toBeSelected()
 })
 
 test('카드를 누르면 /story/{id}로 이동', async () => {
@@ -135,7 +151,7 @@ test('banners가 반환한 문구를 모두 보여준다', async () => {
   await renderHome()
   expect(await screen.findByText('수집이 멈췄습니다 · 마지막 성공 12월 26일 05:31')).toBeOnTheScreen()
   expect(screen.getByText('요약 대기 5건 · 컴퓨터와 Ollama가 켜져 있는지 확인하세요')).toBeOnTheScreen()
-  expect(screen.queryByText('표시할 소식이 없습니다')).toBeNull()
+  expect(screen.queryByText('표시할 뉴스가 없습니다')).toBeNull()
 })
 
 test('읽지 못한 매체는 경고 색으로 알리고 빈 목록 안내는 띄우지 않는다', async () => {
@@ -144,8 +160,8 @@ test('읽지 못한 매체는 경고 색으로 알리고 빈 목록 안내는 �
   const banner = await screen.findByText('일부 매체를 읽지 못했습니다 · OpenAI, TechCrunch')
   const stale = screen.getByText(/수집이 멈췄습니다/)
   expect(StyleSheet.flatten(banner.props.style)).toEqual(StyleSheet.flatten(stale.props.style))
-  expect(screen.queryByText('오늘은 새 소식이 없습니다')).toBeNull()
-  expect(screen.queryByText('표시할 소식이 없습니다')).toBeNull()
+  expect(screen.queryByText('오늘은 새 뉴스가 없습니다')).toBeNull()
+  expect(screen.queryByText('표시할 뉴스가 없습니다')).toBeNull()
 })
 
 describe('배포용 빌드', () => {
@@ -170,7 +186,7 @@ describe('배포용 빌드', () => {
 test('소식도 배너도 없으면 빈 목록 안내가 보인다', async () => {
   mockFetchHome.mockResolvedValue(home([], { lastCollectedAt: null }))
   await renderHome()
-  expect(await screen.findByText('표시할 소식이 없습니다')).toBeOnTheScreen()
+  expect(await screen.findByText('표시할 뉴스가 없습니다')).toBeOnTheScreen()
 })
 
 test('basis가 failed면 카드에 "요약 실패"', async () => {

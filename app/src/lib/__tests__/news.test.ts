@@ -5,7 +5,7 @@ const BASE = 'https://project.supabase.co'
 const ARTICLE_COLUMNS = 'articles(source,url,title_original,published_at,has_time)'
 
 const row = {
-  id: 3, title_ko: '제목', lines: ['가', '나', '다'], basis: 'body', collected_on: '2026-12-28',
+  id: 3, kind: 'info', title_ko: '제목', lines: ['가', '나', '다'], basis: 'body', collected_on: '2026-12-28',
   articles: [
     { source: 'mit', url: 'https://example.com/b', title_original: 'B', published_at: '2026-12-27T05:00:00+00:00', has_time: true },
     { source: 'openai', url: 'https://example.com/a', title_original: 'A', published_at: '2026-12-27T00:00:00+00:00', has_time: false },
@@ -49,7 +49,7 @@ test('오늘 포함 7일의 소식과 상태를 세 번의 요청으로 가져�
   const home = await fetchHome(now)
   expect(home.status).toEqual({ lastCollectedAt: '2026-12-26T20:31:00+00:00', workerLastSeenAt: null, pendingCount: 5, failedFeeds: ['openai'] })
   expect(home.stories).toEqual([{
-    id: 3, titleKo: '제목', lines: ['가', '나', '다'], basis: 'body', collectedOn: '2026-12-28',
+    id: 3, kind: 'info', titleKo: '제목', lines: ['가', '나', '다'], basis: 'body', collectedOn: '2026-12-28',
     links: [
       { source: 'openai', url: 'https://example.com/a', titleOriginal: 'A', publishedAt: '2026-12-27T00:00:00+00:00', hasTime: false },
       { source: 'mit', url: 'https://example.com/b', titleOriginal: 'B', publishedAt: '2026-12-27T05:00:00+00:00', hasTime: true },
@@ -68,8 +68,8 @@ test('feed_text와 attempts를 요청하지 않는다', async () => {
   expect(selects.sort()).toEqual([
     'app_status:last_collected_at,worker_last_seen_at,failed_feeds',
     'articles:id',
-    `stories:id,title_ko,lines,basis,collected_on,${ARTICLE_COLUMNS}`,
-    `stories:id,title_ko,lines,basis,collected_on,${ARTICLE_COLUMNS}`,
+    `stories:id,kind,title_ko,lines,basis,collected_on,${ARTICLE_COLUMNS}`,
+    `stories:id,kind,title_ko,lines,basis,collected_on,${ARTICLE_COLUMNS}`,
   ])
 })
 

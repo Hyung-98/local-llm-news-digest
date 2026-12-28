@@ -1,11 +1,14 @@
 import { createClient } from '@supabase/supabase-js'
 import { addDays } from '../../supabase/functions/_shared/dates.ts'
+import type { Source } from '../../supabase/functions/_shared/feeds.ts'
+import { KINDS, type Kind } from './classify.ts'
 import type { Basis } from './extract.ts'
 
 export interface PendingArticle {
-  id: number; url: string; title: string; feedText: string
+  id: number; source: Source; url: string; title: string; feedText: string
   publishedAt: string; collectedOn: string; attempts: number
 }
+export type Used = Record<string, Record<Kind, number>> // 수집일별, 분류별 건수
 export interface Candidate { storyId: number; titleKo: string; firstLine: string; originalTitles: string[] }
 
 // 서버에 닿지 못했다. 잠에서 깬 직후처럼 잠시 뒤면 풀릴 수 있다.
@@ -14,11 +17,11 @@ export class NetworkError extends Error {}
 export interface Store {
   touch(): Promise<void>
   pending(): Promise<PendingArticle[]>
-  usedByDay(days: string[]): Promise<Record<string, number>>
+  usedByDay(days: string[]): Promise<Used>
   skip(ids: number[]): Promise<void>
-  candidates(collectedOn: string): Promise<Candidate[]> // 최근 소식부터
+  candidates(collectedOn: string, kind: Kind): Promise<Candidate[]> // 같은 분류만, 최근 소식부터
   attach(articleId: number, storyId: number): Promise<void>
-  saveStory(articleId: number, s: { titleKo: string; lines: string[]; basis: Basis | 'failed'; model: string }): Promise<void>
+  saveStory(articleId: number, s: { titleKo: string; lines: string[]; basis: Basis | 'failed'; model: string; kind: Kind }): Promise<void>
   addAttempt(articleId: number): Promise<number>
 }
 
@@ -27,7 +30,7 @@ const ID_CHUNK = 200 // id 목록은 URL에 실린다
 const CANDIDATE_DAYS = 3
 
 interface ArticleRow {
-  id: number; url: string; title_original: string; feed_text: string
+  id: number; source: Source; url: string; title_original: string; feed_text: string
   published_at: string; collected_on: string; attempts: number
 }
 interface StoryRow { id: number; title_ko: string; lines: string[]; articles: { title_original: string }[] }
@@ -56,26 +59,30 @@ export function supabaseStore(url: string, secretKey: string, fetchFn?: typeof f
 
     async pending() {
       const { data } = await check('pending', db.from('articles')
-        .select('id,url,title_original,feed_text,published_at,collected_on,attempts')
+        .select('id,source,url,title_original,feed_text,published_at,collected_on,attempts')
         .eq('status', 'pending')
         .order('collected_on', { ascending: false })
         .order('published_at', { ascending: false })
         .limit(MAX_ROWS))
       return (data as ArticleRow[]).map((r) => ({
-        id: r.id, url: r.url, title: r.title_original, feedText: r.feed_text,
+        id: r.id, source: r.source, url: r.url, title: r.title_original, feedText: r.feed_text,
         publishedAt: r.published_at, collectedOn: r.collected_on, attempts: r.attempts,
       }))
     },
 
     async usedByDay(days) {
-      const used: Record<string, number> = {}
+      const used: Used = {}
       for (const day of days) {
-        const { count } = await check('usedByDay', db.from('articles')
-          .select('id', { count: 'exact', head: true })
-          .eq('collected_on', day)
-          .in('status', ['done', 'failed']))
-        if (count === null) throw fail('usedByDay', '건수를 받지 못했다')
-        used[day] = count
+        used[day] = { news: 0, info: 0 }
+        for (const kind of KINDS) {
+          const { count } = await check('usedByDay', db.from('articles')
+            .select('id,stories!inner(kind)', { count: 'exact', head: true })
+            .eq('collected_on', day)
+            .in('status', ['done', 'failed'])
+            .eq('stories.kind', kind))
+          if (count === null) throw fail('usedByDay', '건수를 받지 못했다')
+          used[day][kind] = count
+        }
       }
       return used
     },
@@ -89,7 +96,7 @@ export function supabaseStore(url: string, secretKey: string, fetchFn?: typeof f
       }
     },
 
-    async candidates(collectedOn) {
+    async candidates(collectedOn, kind) {
       // 밀린 기사는 최신 날짜부터 처리하므로 뒤 날짜의 소식도 본다.
       // 요약에 실패한 소식에 묶으면 새 기사가 요약 없이 가려진다.
       const { data } = await check('candidates', db.from('stories')
@@ -97,6 +104,7 @@ export function supabaseStore(url: string, secretKey: string, fetchFn?: typeof f
         .gte('collected_on', addDays(collectedOn, -CANDIDATE_DAYS))
         .lte('collected_on', addDays(collectedOn, CANDIDATE_DAYS))
         .neq('basis', 'failed')
+        .eq('kind', kind)
         .order('collected_on', { ascending: false })
         .order('id', { ascending: false }))
       return (data as unknown as StoryRow[]).map((r) => ({
@@ -117,6 +125,7 @@ export function supabaseStore(url: string, secretKey: string, fetchFn?: typeof f
     async saveStory(articleId, s) {
       await check('saveStory', db.rpc('save_story', {
         p_article_id: articleId, p_title_ko: s.titleKo, p_lines: s.lines, p_basis: s.basis, p_model: s.model,
+        p_kind: s.kind,
       }))
     },
 

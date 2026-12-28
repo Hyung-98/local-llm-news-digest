@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, test } from 'vitest'
-import { canonicalUrl, clip, FEEDS, parseFeed } from '../supabase/functions/_shared/feeds.ts'
+import { canonicalUrl, clip, parseFeed } from '../supabase/functions/_shared/feeds.ts'
 
 const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}.xml`, import.meta.url), 'utf8')
 const techcrunchXml = fixture('techcrunch')
@@ -93,12 +93,26 @@ describe('parseFeed', () => {
     expect(parseFeed('mit', feed).map(i => i.title)).toEqual(['정상'])
   })
 
-  test('세 피드의 주소는 설계 문서와 같다', () => {
-    expect(FEEDS).toEqual({
-      techcrunch: 'https://techcrunch.com/category/artificial-intelligence/feed/',
-      mit: 'https://www.technologyreview.com/topic/artificial-intelligence/feed',
-      openai: 'https://openai.com/news/rss.xml',
-    })
+  test('Atom 피드는 link의 href와 published를 읽고, 추적용 해시를 뗀다', () => {
+    const entry = (n: number) => `<entry><title type="html">A &amp;amp; B ${n}</title>
+      <link rel="replies" href="https://example.com/no"/><link href="https://example.com/${n}/#atom-tag" rel="alternate"/>
+      <published>2026-12-27T11:54:04+00:00</published><updated>2026-12-28T00:00:00+00:00</updated>
+      <summary type="html">&lt;p&gt;글이다&lt;/p&gt;</summary></entry>`
+    const atom = (body: string) =>
+      `<?xml version="1.0" encoding="utf-8"?>\n<feed xml:lang="en-us" xmlns="http://www.w3.org/2005/Atom"><title>t</title>${body}</feed>`
+    expect(parseFeed('simon', atom(entry(1)))).toEqual([{
+      source: 'simon', url: 'https://example.com/1', title: 'A & B 1', text: '글이다',
+      publishedAt: '2026-12-27T11:54:04.000Z', hasTime: true,
+    }])
+    expect(parseFeed('simon', atom(Array.from({ length: 150 }, (_, i) => entry(i)).join('')))).toHaveLength(100)
+    expect(parseFeed('simon', atom(''))).toEqual([])
+  })
+
+  test('날짜만 찍는 매체의 정해진 시각은 시각 없음으로 본다', () => {
+    const at = (time: string) => rss(itemXml({ pubDate: `Tue, 22 Dec 2026 ${time} GMT` }))
+    expect(parseFeed('mistral', at('12:00:42'))[0].hasTime).toBe(false)
+    expect(parseFeed('huggingface', at('00:00:00'))[0].hasTime).toBe(false)
+    expect(parseFeed('decoder', at('12:00:00'))[0].hasTime).toBe(true)
   })
 })
 

@@ -5,7 +5,7 @@ import { loadText, type Basis } from './extract.ts'
 import { ollama, type Generate } from './llm.ts'
 import { summarize, type Summary } from './summarize.ts'
 
-const PER_FEED: Record<Source, number> = { techcrunch: 4, mit: 3, openai: 3 }
+const PER_FEED: Partial<Record<Source, number>> = { techcrunch: 4, mit: 3, openai: 3 }
 
 export type ModelResult = { seconds: number } & ({ summary: Summary } | { error: string })
 export interface ArticleReport {
@@ -41,7 +41,7 @@ export function formatReport(models: string[], articles: ArticleReport[], notes:
   ].join('\n\n') + '\n'
 }
 
-async function latestItems(source: Source): Promise<FeedItem[]> {
+export async function latestItems(source: Source, count: number): Promise<FeedItem[]> {
   const response = await fetch(FEEDS[source], {
     headers: { 'User-Agent': 'ai-news-reader/1.0' },
     signal: AbortSignal.timeout(20_000),
@@ -49,13 +49,13 @@ async function latestItems(source: Source): Promise<FeedItem[]> {
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
   return parseFeed(source, await response.text())
     .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt))
-    .slice(0, PER_FEED[source])
+    .slice(0, count)
 }
 
-const reason = (error: unknown) =>
+export const reason = (error: unknown) =>
   (error instanceof Error ? `${error.name}: ${error.message}` : String(error)).replace(/\s+/g, ' ')
 
-function timestamp(at: Date): string {
+export function timestamp(at: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   return `${at.getFullYear()}${pad(at.getMonth() + 1)}${pad(at.getDate())}-${pad(at.getHours())}${pad(at.getMinutes())}`
 }
@@ -75,7 +75,7 @@ export async function compareModels(d: {
       const started = performance.now()
       const seconds = () => (performance.now() - started) / 1000
       try {
-        const summary = await summarize(gen, article)
+        const summary = await summarize(gen, article, 'news')
         article.results.push({ summary, seconds: seconds() })
       } catch (error) {
         article.results.push({ error: reason(error), seconds: seconds() })
@@ -97,7 +97,7 @@ async function main(models: string[]): Promise<void> {
   const items: FeedItem[] = []
   for (const source of Object.keys(PER_FEED) as Source[]) {
     try {
-      items.push(...(await latestItems(source)))
+      items.push(...(await latestItems(source, PER_FEED[source]!)))
     } catch (error) {
       notes.push(`${source} 피드 실패: ${reason(error)}`)
       console.error(notes.at(-1))
