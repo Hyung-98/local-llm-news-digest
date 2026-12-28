@@ -3,7 +3,7 @@ node_modules/
 .env.*
 !.env.example
 .superpowers/
-worker/.lock
+worker/.lock*
 worker/worker.log
 compare-*.md
 .DS_Store

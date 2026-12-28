@@ -1,0 +1,60 @@
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
+import { acquireLock } from '../worker/src/lock.ts'
+
+const deadPid = () => spawnSync(process.execPath, ['-e', '']).pid
+
+describe('acquireLock', () => {
+  let dir: string
+  let path: string
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'lock-'))
+    path = join(dir, '.lock')
+  })
+  afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+  test('두 번째 실행은 null, 해제 후에는 다시 얻는다', () => {
+    const release = acquireLock(path)!
+    expect(readFileSync(path, 'utf8')).toBe(String(process.pid))
+    expect(acquireLock(path)).toBeNull()
+    release()
+    expect(readdirSync(dir)).toEqual([])
+    expect(acquireLock(path)).toBeTypeOf('function')
+  })
+
+  test.each([
+    ['종료된 프로세스가 남긴', () => String(deadPid())],
+    ['비어 있는', () => ''],
+    ['알 수 없는 내용의', () => 'abc'],
+    ['PID가 0인', () => '0'],
+  ])('%s 잠금은 무시한다', (_, content) => {
+    writeFileSync(path, content())
+    expect(acquireLock(path)).toBeTypeOf('function')
+    expect(readdirSync(dir)).toEqual(['.lock'])
+    expect(readFileSync(path, 'utf8')).toBe(String(process.pid))
+  })
+
+  test('다른 실행이 낡은 잠금을 넘겨받는 중이면 null', () => {
+    writeFileSync(path, String(deadPid()))
+    writeFileSync(`${path}.takeover`, String(process.pid))
+    expect(acquireLock(path)).toBeNull()
+    expect(existsSync(`${path}.takeover`)).toBe(true)
+  })
+
+  test('넘겨받다 죽은 흔적은 지우고 다음 실행에서 얻는다', () => {
+    writeFileSync(path, String(deadPid()))
+    writeFileSync(`${path}.takeover`, String(deadPid()))
+    expect(acquireLock(path)).toBeNull()
+    expect(acquireLock(path)).toBeTypeOf('function')
+  })
+
+  test('해제는 다른 실행의 잠금을 지우지 않는다', () => {
+    const release = acquireLock(path)!
+    writeFileSync(path, '1')
+    release()
+    expect(readFileSync(path, 'utf8')).toBe('1')
+  })
+})

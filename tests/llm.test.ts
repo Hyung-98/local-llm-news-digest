@@ -1,5 +1,5 @@
 import { describe, expect, test, vi } from 'vitest'
-import { LlmUnavailableError, ollama } from '../worker/src/llm.ts'
+import { LlmStalledError, LlmUnavailableError, ollama } from '../worker/src/llm.ts'
 
 const req = { system: '시스템', user: '사용자', schema: { type: 'object' } }
 const reply = (content: string) => vi.fn<typeof fetch>(async () => Response.json({ message: { content } }))
@@ -31,6 +31,32 @@ describe('ollama', () => {
     ['Ollama가 아닌 응답', async () => new Response('<html>')],
   ])('%s은 LlmUnavailableError', async (_, impl) => {
     await expect(call(impl)).rejects.toThrow(LlmUnavailableError)
+  })
+
+  const fetchFailed = (code: string) => new TypeError('fetch failed', { cause: Object.assign(new Error(code), { code }) })
+
+  test.each([
+    ['시간 초과', () => Promise.reject(new DOMException('timed out', 'TimeoutError'))],
+    ['응답 헤더 시간 초과', () => Promise.reject(fetchFailed('UND_ERR_HEADERS_TIMEOUT'))],
+    ['응답 본문 시간 초과', () => Promise.reject(fetchFailed('UND_ERR_BODY_TIMEOUT'))],
+    ['500', async () => new Response('boom', { status: 500 })],
+    ['503', async () => new Response('busy', { status: 503 })],
+  ])('%s은 기사 탓일 수 있는 LlmStalledError', async (_, impl) => {
+    await expect(call(impl)).rejects.toThrow(LlmStalledError)
+  })
+
+  test.each([
+    ['연결 거부', () => Promise.reject(fetchFailed('ECONNREFUSED'))],
+    ['404', async () => Response.json({ error: 'not found' }, { status: 404 })],
+  ])('%s은 LlmStalledError가 아니다', async (_, impl) => {
+    const error = await call(impl).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(LlmUnavailableError)
+    expect(error).not.toBeInstanceOf(LlmStalledError)
+  })
+
+  test('404 메시지에 없는 모델 이름을 담는다', async () => {
+    const fetchFn = async () => new Response('', { status: 404 })
+    await expect(ollama({ url: 'http://x', model: 'qwen:7b', fetchFn })(req)).rejects.toThrow('qwen:7b 모델이 없다')
   })
 
   test('오류 메시지에 Ollama의 설명을 담는다', async () => {
