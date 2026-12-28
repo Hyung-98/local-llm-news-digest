@@ -46,6 +46,10 @@ describe('findSameStory', () => {
     await findSameStory(gen, article, candidates)
     const { system, user } = gen.mock.calls[0][0]
     expect(system).toContain('같은 회사나 주제라는 이유만으로 묶지 않는다. 같은 발표나 같은 사건일 때만 묶는다. 조금이라도 불확실하면 confident는 false')
+    // 판정보다 누가 무엇을 했는지를 먼저 쓰게 한다.
+    expect(system).toContain('회사나 제품이 다르면 기능이 비슷해도 다른 사건이다')
+    expect(Object.keys((gen.mock.calls[0][0].schema as { properties: object }).properties))
+      .toEqual(['articleWho', 'articleWhat', 'storyId', 'storyWho', 'storyWhat', 'confident'])
     expect(user).toContain(`<article>\n제목: Model launch\n\n${'가'.repeat(500)}\n</article>`)
     expect(user).not.toContain('나나')
     expect(user).toContain('[7] 모델 공개 | 회사가 모델을 공개했다. | Model ‹b> launch')

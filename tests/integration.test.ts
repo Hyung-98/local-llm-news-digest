@@ -56,9 +56,8 @@ const workerStore: Store = {
   usedByDay: async (days) => {
     const used: Used = Object.fromEntries(days.map((day) => [day, { news: 0, info: 0 }]))
     for (const r of await rows<{ day: string; kind: 'news' | 'info'; n: number }>(
-      `select a.collected_on::text as day, s.kind, count(*)::int as n
-       from public.articles a join public.stories s on s.id = a.story_id
-       where a.status in ('done', 'failed') and a.collected_on = any($1::date[]) group by 1, 2`, [days],
+      `select collected_on::text as day, kind, count(*)::int as n
+       from public.stories where collected_on = any($1::date[]) group by 1, 2`, [days],
     )) used[r.day][r.kind] = r.n
     return used
   },

@@ -77,6 +77,19 @@ describe('run', () => {
     expect(m.attached).toEqual([[3, 101]])
   })
 
+  test('이미 있는 소식에 묶인 기사는 하루 한도를 쓰지 않는다', async () => {
+    const existing = [{ storyId: 5, titleKo: '기존', firstLine: '있었다.', originalTitles: [] }]
+    const m = memory([article(1), article(2), article(3)], existing, { '2026-12-28': { news: 14, info: 0 } })
+    const gen: Generate = async (req) => {
+      if (isClassify(req)) return NEWS
+      return isDedupe(req) ? { storyId: 5, confident: req.user.includes('Title 1') } : summary
+    }
+    await expect(go(m.store, gen)).resolves.toMatchObject({ done: 1, attached: 1 })
+    expect(m.attached).toEqual([[1, 5]])
+    expect(m.saved.map(({ articleId }) => articleId)).toEqual([2])
+    expect(m.skipped).toEqual([3])
+  })
+
   test('뉴스가 다 차도 정보글은 5건까지 요약한다', async () => {
     const list = Array.from({ length: 9 }, (_, i) => article(i + 1))
     const m = memory(list, [], { '2026-12-28': { news: 14, info: 0 } })

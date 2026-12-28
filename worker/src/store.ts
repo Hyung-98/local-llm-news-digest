@@ -75,11 +75,10 @@ export function supabaseStore(url: string, secretKey: string, fetchFn?: typeof f
       for (const day of days) {
         used[day] = { news: 0, info: 0 }
         for (const kind of KINDS) {
-          const { count } = await check('usedByDay', db.from('articles')
-            .select('id,stories!inner(kind)', { count: 'exact', head: true })
+          const { count } = await check('usedByDay', db.from('stories')
+            .select('id', { count: 'exact', head: true })
             .eq('collected_on', day)
-            .in('status', ['done', 'failed'])
-            .eq('stories.kind', kind))
+            .eq('kind', kind))
           if (count === null) throw fail('usedByDay', '건수를 받지 못했다')
           used[day][kind] = count
         }

@@ -117,9 +117,10 @@ export async function run(d: {
       if (reason !== null) return { ...counts, stopped: true, reason }
       continue
     }
-    take(article, kind)
 
+    // 이미 있는 소식에 원문만 더한 기사는 읽을 거리를 늘리지 않으므로 한도에 넣지 않는다.
     if (summary) {
+      take(article, kind)
       // Postgres는 NUL을 거부해서, 남겨 두면 저장이 매번 실패한다.
       await store.saveStory(article.id, {
         titleKo: clip(summary.titleKo, summary.titleKo.length),

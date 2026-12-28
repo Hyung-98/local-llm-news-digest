@@ -56,13 +56,11 @@ describe('supabaseStore', () => {
     })
     expect(calls[0]).toMatchObject({
       method: 'HEAD',
-      path: '/rest/v1/articles',
-      query: {
-        select: 'id,stories!inner(kind)', collected_on: 'eq.2026-12-28', status: 'in.(done,failed)', 'stories.kind': 'eq.news',
-      },
+      path: '/rest/v1/stories',
+      query: { select: 'id', collected_on: 'eq.2026-12-28', kind: 'eq.news' },
     })
     expect(calls[0].headers.get('prefer')).toContain('count=exact')
-    expect(calls[1].query['stories.kind']).toBe('eq.info')
+    expect(calls[1].query.kind).toBe('eq.info')
     expect(calls[2].query.collected_on).toBe('eq.2026-12-27')
   })
 
