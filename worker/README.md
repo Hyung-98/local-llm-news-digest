@@ -1,0 +1,122 @@
+# 요약 worker
+
+내 Mac에서 대기 중인 기사를 요약하는 프로그램이다.
+macOS의 `launchd`(예약 실행 기능)로 자동 실행한다.
+
+- 로그인할 때 한 번 실행한다.
+- 이후 매시 0분과 30분에 실행한다.
+- Mac이 잠자는 동안에는 실행하지 않는다.
+- 놓친 실행은 깨어난 뒤에 한 번으로 합쳐 실행한다. 아침 요약은 Mac을 깨우고 몇 분 뒤에 보인다.
+
+아래 명령은 모두 저장소 루트에서 실행한다.
+저장소는 `~/dev` 같은 폴더에 두는 것이 좋다. 문서, 데스크탑, 다운로드, iCloud 폴더는 macOS가 자동 실행의 접근을 막을 수 있다.
+
+## 1. 준비
+
+Node 22.9 이상이 필요하다.
+
+```sh
+node --version
+```
+
+```sh
+npm install
+```
+
+## 2. Ollama
+
+Ollama는 LLM을 내 컴퓨터에서 돌리는 프로그램이다.
+<https://ollama.com/download> 에서 받아 응용 프로그램 폴더에 넣고 실행한다. 실행 중이면 메뉴 막대에 아이콘이 보인다.
+
+로그인할 때 자동으로 켜져야 한다. 시스템 설정 → 일반 → 로그인 항목에서 확인한다.
+
+최신 버전을 쓴다. 오래된 버전은 생각 기능을 끄면 정해준 출력 형식을 무시했다.
+업데이트가 있으면 메뉴 막대 아이콘에서 재시작해 적용한다.
+
+```sh
+ollama --version
+```
+
+## 3. 모델 고르기
+
+후보 모델을 내려받는다. 이름은 <https://ollama.com/library> 에서 찾는다.
+
+```sh
+ollama pull <모델>
+```
+
+실제 기사 10건으로 비교한다. 여러 모델을 띄어쓰기로 나열한다.
+
+```sh
+npm run compare -- <모델1> <모델2>
+```
+
+결과는 `compare-날짜-시간.md` 파일에 저장된다. 읽어보고 하나를 고른다.
+
+## 4. `.env` 채우기
+
+```sh
+cp .env.example .env
+```
+
+```sh
+open -e .env
+```
+
+| 이름 | 넣을 값 |
+| --- | --- |
+| `SUPABASE_URL` | Supabase 대시보드 → 프로젝트 → Project Settings → Data API의 Project URL |
+| `SUPABASE_SECRET_KEY` | Project Settings → API Keys의 Secret key. `sb_secret_`로 시작한다 |
+| `OLLAMA_URL` | 그대로 둔다 |
+| `OLLAMA_MODEL` | 위에서 고른 모델 이름 |
+
+비밀 키는 누구에게도 보내지 않는다. 채팅, git, 앱 코드에 넣지 않는다.
+
+## 5. 설치
+
+```sh
+./worker/schedule/install.sh
+```
+
+설치하면 바로 한 번 실행한다. 여러 번 실행해도 된다.
+
+아래 경우에는 다시 설치한다.
+
+- Node를 업그레이드하거나 바꿨다. nvm, fnm, Homebrew의 Node 경로는 업그레이드하면 달라질 수 있다.
+- 저장소 폴더를 옮겼다.
+
+## 6. 확인
+
+예약이 등록됐는지 본다. `last exit code = 0`이면 마지막 실행이 정상으로 끝난 것이다.
+
+```sh
+launchctl print gui/$UID/local.ai-news-worker
+```
+
+로그를 본다. 실행할 때마다 결과가 남는다.
+
+```sh
+tail -n 20 worker/worker.log
+```
+
+로그는 조금씩 늘어난다. 비우려면 아래 명령을 쓴다.
+
+```sh
+: > worker/worker.log
+```
+
+## 7. 수동 실행
+
+```sh
+npm run worker
+```
+
+결과는 터미널에 나온다. 자동 실행과 겹치면 나중 것은 바로 끝난다.
+
+## 8. 제거
+
+```sh
+./worker/schedule/uninstall.sh
+```
+
+예약만 지운다. 저장소, `.env`, 로그는 남는다.
