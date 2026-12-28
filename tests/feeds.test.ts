@@ -116,3 +116,22 @@ describe('clip', () => {
     expect(item.text).toBe('a'.repeat(7999))
   })
 })
+
+describe('DB에 넣을 수 없는 문자', () => {
+  test('clip은 NUL 문자를 지운다', () => {
+    expect(clip('a\0b', 8)).toBe('ab')
+  })
+
+  test('제목과 글에서 NUL과 짝 잃은 문자를 지운다', () => {
+    const [item] = parseFeed('mit', rss(itemXml({
+      title: '<![CDATA[제&#0;목&#xD800; 😀]]>',
+      description: '<![CDATA[본&#xDC00;문\0&#x0;]]>',
+    })))
+    expect(item.title).toBe('제목 😀')
+    expect(item.text).toBe('본문')
+  })
+
+  test('지우고 남는 글자가 없는 제목의 항목은 건너뛴다', () => {
+    expect(parseFeed('mit', rss(itemXml({ title: '<![CDATA[&#0;&#xD800;]]>' })))).toEqual([])
+  })
+})

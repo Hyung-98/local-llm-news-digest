@@ -66,9 +66,9 @@ export function canonicalUrl(raw: string): string | null {
   return url.href
 }
 
-// slice는 이모지 같은 짝 문자를 반으로 가를 수 있고, 짝 잃은 문자는 DB 저장에 실패한다.
+// Postgres는 짝 잃은 문자(slice가 이모지를 반으로 갈라도 생긴다)와 NUL을 거부한다.
 export function clip(text: string, max: number): string {
-  return text.slice(0, max).replace(/\p{Cs}/gu, '')
+  return text.slice(0, max).replace(/[\p{Cs}\0]/gu, '')
 }
 
 // Edge Function CPU 한도(2초) 때문에 해석하기 전에 잘라낸다.
@@ -96,7 +96,7 @@ function readChannel(xml: string): { item?: Record<string, unknown>[] } {
 
 export function parseFeed(source: Source, xml: string): FeedItem[] {
   return (readChannel(xml).item ?? []).flatMap((item) => {
-    const title = plainText(item.title)
+    const title = clip(plainText(item.title), MAX_TEXT).trim()
     const url = typeof item.link === 'string' ? canonicalUrl(decodeEntities(item.link)) : null
     const published = new Date(typeof item.pubDate === 'string' ? item.pubDate : NaN)
     if (!title || !url || Number.isNaN(published.getTime())) return []

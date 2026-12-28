@@ -1,0 +1,5 @@
+project_id = "ai-news-ko"
+
+# 호출자는 비밀 키를 apikey 헤더로 보내므로 JWT가 없다. 키 확인은 함수 안에서 한다.
+[functions.collect]
+verify_jwt = false
