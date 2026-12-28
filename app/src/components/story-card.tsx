@@ -2,14 +2,14 @@ import { Pressable, StyleSheet, View } from 'react-native'
 import { AppText } from '@/components/app-text'
 import type { Story } from '@/lib/news'
 import { useTheme } from '@/lib/theme'
-import { sourceLabel, timeLabel } from '@/lib/view-model'
+import { basisLabel, metaLabel } from '@/lib/view-model'
 
 interface Props { story: Story; now: Date; first: boolean; last: boolean; onPress: () => void }
 
 export function StoryCard({ story, now, first, last, onPress }: Props) {
   const theme = useTheme()
-  const summary = story.basis === 'failed' ? '요약 실패' : story.lines[0]
-  const meta = [sourceLabel(story.links), timeLabel(story.links[0], now)].filter(Boolean).join(' · ')
+  const summary = story.basis === 'failed' ? basisLabel(story.basis) : story.lines[0]
+  const meta = metaLabel(story.links, now)
   return (
     <Pressable
       accessibilityRole="button"
@@ -22,7 +22,7 @@ export function StoryCard({ story, now, first, last, onPress }: Props) {
       ]}
     >
       <AppText numberOfLines={2} style={styles.title}>{story.titleKo}</AppText>
-      {summary ? <AppText color="secondary" numberOfLines={2} style={styles.summary}>{summary}</AppText> : null}
+      {summary ? <AppText color="secondary" style={styles.summary}>{summary}</AppText> : null}
       {meta ? <AppText color="secondary" style={styles.meta}>{meta}</AppText> : null}
       {!last && <View style={[styles.separator, { backgroundColor: theme.separator }]} />}
     </Pressable>

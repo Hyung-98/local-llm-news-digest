@@ -150,3 +150,24 @@ test('basis가 failed면 카드에 "요약 실패"', async () => {
   expect(screen.getByText('요약 실패')).toBeOnTheScreen()
   expect(screen.queryByText('')).toBeNull()
 })
+
+test('excerpt 카드에는 "발췌 기반"을 띄우지 않고 첫 줄을 자르지 않고 보여준다', async () => {
+  mockFetchHome.mockResolvedValue(home([story({ basis: 'excerpt' })]))
+  await renderHome()
+  expect((await screen.findByText('첫째 줄이다.')).props.numberOfLines).toBeUndefined()
+  expect(screen.getByText('한국어 제목').props.numberOfLines).toBe(2)
+  expect(screen.queryByText('발췌 기반')).toBeNull()
+})
+
+test('하루 뒤 새로고침에 실패해도 날짜, 시각, 배너는 그 시점 기준이다', async () => {
+  mockFetchHome.mockResolvedValueOnce(home([story()])).mockRejectedValueOnce(new Error('offline'))
+  await renderHome()
+  await screen.findByText('TechCrunch · 30분 전')
+  jest.setSystemTime(new Date(NOW.getTime() + 24 * 60 * 60 * 1000))
+  await returnToApp()
+  expect(await screen.findByText('불러오지 못했습니다')).toBeOnTheScreen()
+  expect(screen.getByText('어제')).toBeOnTheScreen()
+  expect(screen.queryByText('오늘')).toBeNull()
+  expect(screen.getByText('TechCrunch · 12월 28일')).toBeOnTheScreen()
+  expect(screen.getByText('수집이 멈췄습니다 · 마지막 성공 12월 28일 05:31')).toBeOnTheScreen()
+})

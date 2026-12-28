@@ -10,15 +10,10 @@ import { useTheme } from '@/lib/theme'
 import { useLoad } from '@/lib/use-load'
 import { banners, groupByDay, headerLabel, todayCount } from '@/lib/view-model'
 
-async function loadHome() {
-  const now = new Date()
-  return { ...(await fetchHome(now)), now }
-}
-
 export default function HomeScreen() {
   const router = useRouter()
   const theme = useTheme()
-  const { data, error, loading, reload } = useLoad(loadHome)
+  const { data, error, loading, now, reload } = useLoad(fetchHome)
   // 앱으로 돌아와 저절로 불러올 때는 새로고침 표시를 띄우지 않는다.
   const [requested, setRequested] = useState(false)
 
@@ -41,7 +36,7 @@ export default function HomeScreen() {
     return <FullScreenMessage><LoadError centered error={error} onRetry={refresh} /></FullScreenMessage>
   }
 
-  const { stories, status, now } = data
+  const { stories, status } = data
   const today = todayCount(stories, now)
   const notices = banners(status, today, now)
   return (

@@ -7,11 +7,7 @@ import { FullScreenMessage, LoadError, Loading } from '@/components/load-state'
 import { fetchStory, type Link, type Story } from '@/lib/news'
 import { useTheme } from '@/lib/theme'
 import { useLoad } from '@/lib/use-load'
-import { SOURCE_NAME, sourceLabel, timeLabel } from '@/lib/view-model'
-
-const BASIS_LABEL: Record<Story['basis'], string | null> = {
-  body: null, excerpt: '발췌 기반', failed: '요약 실패',
-}
+import { basisLabel, metaLabel, SOURCE_NAME } from '@/lib/view-model'
 
 export default function StoryScreen() {
   const { id } = useLocalSearchParams<{ id: string }>()
@@ -29,33 +25,30 @@ function NotFound() {
 }
 
 function LoadedStory({ id }: { id: number }) {
-  const load = useCallback(async () => {
-    const now = new Date()
-    return { story: await fetchStory(id), now }
-  }, [id])
-  const { data, error, loading, reload } = useLoad(load)
+  const load = useCallback(() => fetchStory(id), [id])
+  const { data: story, error, loading, now, reload } = useLoad(load)
 
-  if (!data) {
+  if (story === undefined) {
     if (!error || loading) return <Loading />
     return <FullScreenMessage><LoadError centered error={error} onRetry={reload} /></FullScreenMessage>
   }
-  if (!data.story) return <NotFound />
-  return <StoryDetail story={data.story} now={data.now} />
+  if (!story) return <NotFound />
+  return <StoryDetail story={story} now={now} />
 }
 
 function StoryDetail({ story, now }: { story: Story; now: Date }) {
-  const basis = BASIS_LABEL[story.basis]
-  const meta = [sourceLabel(story.links), timeLabel(story.links[0], now)].filter(Boolean).join(' · ')
+  const basis = basisLabel(story.basis)
+  const meta = metaLabel(story.links, now)
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
       {meta ? <AppText color="secondary" style={styles.meta}>{meta}</AppText> : null}
       <AppText accessibilityRole="header" style={styles.title}>{story.titleKo}</AppText>
-      {basis && <AppText color="secondary" style={styles.basis}>{basis}</AppText>}
+      {basis ? <AppText color="secondary" style={styles.basis}>{basis}</AppText> : null}
       {story.lines.length > 0 && (
         <View style={styles.lines}>
           {story.lines.map((line, index) => (
-            <View key={index} style={styles.line}>
-              <AppText color="secondary" style={styles.lineText} accessibilityElementsHidden importantForAccessibility="no">•</AppText>
+            <View key={index} accessible accessibilityLabel={line} style={styles.line}>
+              <AppText color="secondary" style={styles.lineText}>•</AppText>
               <AppText style={[styles.lineText, styles.lineBody]}>{line}</AppText>
             </View>
           ))}

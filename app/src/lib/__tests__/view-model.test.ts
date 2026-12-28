@@ -1,5 +1,7 @@
 import type { Link, Source, Status, Story } from '../news'
-import { banners, groupByDay, headerLabel, sourceLabel, SOURCE_NAME, timeLabel, todayCount } from '../view-model'
+import {
+  banners, basisLabel, groupByDay, headerLabel, metaLabel, sourceLabel, SOURCE_NAME, timeLabel, todayCount,
+} from '../view-model'
 
 const now = new Date('2026-12-28T00:00:00Z') // KST 09:00
 const HOUR = 60 * 60 * 1000
@@ -66,6 +68,17 @@ test('hasTime이 false면 UTC 날짜만', () => {
 
 test('미래 시각은 "방금"', () => {
   expect(timeLabel(link(ago(-2 * HOUR)), now)).toBe('방금')
+})
+
+test('출처와 시각을 한 줄로 잇고, 링크가 없으면 비운다', () => {
+  expect(metaLabel([link(ago(30 * MINUTE)), link(ago(10 * MINUTE), 'openai')], now)).toBe('TechCrunch 외 1곳 · 30분 전')
+  expect(metaLabel([], now)).toBe('')
+})
+
+test('요약 근거 표시', () => {
+  expect(basisLabel('body')).toBe('')
+  expect(basisLabel('excerpt')).toBe('발췌 기반')
+  expect(basisLabel('failed')).toBe('요약 실패')
 })
 
 test('상단 표시', () => {

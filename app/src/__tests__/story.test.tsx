@@ -118,3 +118,14 @@ test('불러오는 동안 진행 표시, 실패하면 "다시 시도"로 다시 
   await userEvent.press(screen.getByRole('button', { name: '다시 시도' }))
   expect(await screen.findByText('한국어 제목')).toBeOnTheScreen()
 })
+
+test('요약은 줄마다 접근성 요소 하나이고 이름은 줄 내용뿐이다', async () => {
+  mockFetchStory.mockResolvedValue(story())
+  await renderStory()
+  await screen.findByText('한국어 제목')
+  for (const line of story().lines) {
+    const row = screen.getByLabelText(line)
+    expect(row.props.accessible).toBe(true)
+    expect(row).toHaveAccessibleName(line)
+  }
+})

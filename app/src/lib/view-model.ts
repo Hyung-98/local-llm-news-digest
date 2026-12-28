@@ -72,6 +72,15 @@ export function timeLabel(link: Link | undefined, now: Date): string {
   return monthDay(kstDate(published))
 }
 
+export function metaLabel(links: Link[], now: Date): string {
+  return [sourceLabel(links), timeLabel(links[0], now)].filter(Boolean).join(' · ')
+}
+
+export function basisLabel(basis: Story['basis']): string {
+  if (basis === 'failed') return '요약 실패'
+  return basis === 'excerpt' ? '발췌 기반' : ''
+}
+
 export function headerLabel(status: Status, todayCount: number, now: Date): string {
   if (!status.lastCollectedAt) return '아직 수집 전'
   const collected = new Date(status.lastCollectedAt)
