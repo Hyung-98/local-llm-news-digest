@@ -111,7 +111,7 @@ mkdir -p "${HOME}/Library/LaunchAgents"
 print_plist "$node_path" >"$PLIST"
 
 launchctl bootout "gui/${UID}/${LABEL}" >/dev/null 2>&1 || true
-launchctl enable "gui/${UID}/${LABEL}"
+launchctl enable "gui/${UID}/${LABEL}" || fail "launchd에서 자동 실행을 켜지 못했습니다."
 # bootout 직후에는 이전 작업이 덜 내려가 bootstrap이 잠깐 실패할 수 있다.
 tries=1
 until launchctl bootstrap "gui/${UID}" "$PLIST"; do

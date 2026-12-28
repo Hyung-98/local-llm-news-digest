@@ -6,7 +6,9 @@ macOS의 `launchd`(예약 실행 기능)로 자동 실행한다.
 - 로그인할 때 한 번 실행한다.
 - 이후 매시 0분과 30분에 실행한다.
 - Mac이 잠자는 동안에는 실행하지 않는다.
-- 놓친 실행은 깨어난 뒤에 한 번으로 합쳐 실행한다. 아침 요약은 Mac을 깨우고 몇 분 뒤에 보인다.
+- 놓친 실행은 깨어난 뒤에 한 번으로 합쳐 실행한다.
+- 깨어나거나 로그인한 직후에는 Supabase 연결을 최대 2분, 이어서 Ollama를 최대 2분 기다린다. 그래도 안 되면 끝내고, 다음 0분이나 30분에 다시 시도한다.
+- 아침 요약은 Mac을 깨우고 몇 분 뒤부터 한 건씩 보인다.
 
 아래 명령은 모두 저장소 루트에서 실행한다.
 저장소는 `~/dev` 같은 폴더에 두는 것이 좋다. 문서, 데스크탑, 다운로드, iCloud 폴더는 macOS가 자동 실행의 접근을 막을 수 있다.
@@ -55,8 +57,10 @@ npm run compare -- <모델1> <모델2>
 
 ## 4. `.env` 채우기
 
+이미 있는 `.env`는 덮어쓰지 않는다.
+
 ```sh
-cp .env.example .env
+cp -n .env.example .env
 ```
 
 ```sh
@@ -87,13 +91,14 @@ open -e .env
 
 ## 6. 확인
 
-예약이 등록됐는지 본다. `last exit code = 0`이면 마지막 실행이 정상으로 끝난 것이다.
+예약이 등록됐는지 본다. `last exit code`가 1이면 설정이나 Supabase에 문제가 있는 것이다.
+0이어도 요약을 못 했을 수 있다. Ollama를 쓸 수 없을 때도 0으로 끝나므로 로그를 함께 본다.
 
 ```sh
 launchctl print gui/$UID/local.ai-news-worker
 ```
 
-로그를 본다. 실행할 때마다 결과가 남는다.
+로그를 본다. 실행할 때마다 결과가 남는다. `Ollama를 쓸 수 없어 중단`이 있으면 뒤에 적힌 이유를 확인한다.
 
 ```sh
 tail -n 20 worker/worker.log
@@ -113,7 +118,26 @@ npm run worker
 
 결과는 터미널에 나온다. 자동 실행과 겹치면 나중 것은 바로 끝난다.
 
-## 8. 제거
+## 8. 실패한 기사 다시 시도
+
+앱에 "요약 실패"로 보이는 기사는 저절로 다시 시도하지 않는다.
+다시 시도하려면 Supabase 대시보드의 SQL Editor에서 아래 SQL을 실행한다. 앱에 보이는 최근 7일의 실패한 기사를 모두 대기로 돌린다.
+
+```sql
+begin;
+update public.articles
+  set status = 'pending', attempts = 0, story_id = null
+  where status = 'failed'
+    and collected_on >= (now() at time zone 'Asia/Seoul')::date - 6;
+delete from public.stories s
+  where s.basis = 'failed'
+    and not exists (select 1 from public.articles a where a.story_id = s.id);
+commit;
+```
+
+다음 실행에서 처리한다. 저장해 둔 피드 글은 이미 지워졌으므로 원문 페이지를 다시 읽는다. 페이지를 읽지 못하면 다시 "요약 실패"가 된다.
+
+## 9. 제거
 
 ```sh
 ./worker/schedule/uninstall.sh

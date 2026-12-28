@@ -248,3 +248,32 @@ test('세 테이블은 RLS가 켜져 있다', async () => {
     { relname: 'stories', relrowsecurity: true },
   ])
 })
+
+test('README의 재시도 SQL은 최근 7일의 실패한 기사만 다시 대기로 돌리고 실패한 소식을 지운다', async () => {
+  const readme = readFileSync(new URL('../worker/README.md', import.meta.url), 'utf8')
+  const sql = readme.match(/```sql\n([\s\S]*?)```/)?.[1]
+  if (!sql) throw new Error('README에 SQL이 없다')
+
+  const [done, recent, old] = [
+    await insertArticle('https://example.com/done'),
+    await insertArticle('https://example.com/recent'),
+    await insertArticle('https://example.com/old'),
+  ]
+  await db.exec(`
+    update public.articles set attempts = 3 where id = ${recent};
+    update public.articles set collected_on = (now() at time zone 'Asia/Seoul')::date - 6 where id <> ${old};
+    update public.articles set collected_on = (now() at time zone 'Asia/Seoul')::date - 7 where id = ${old};
+  `)
+  const doneStory = await saveStory(done)
+  await saveStory(recent, 'failed', [])
+  const oldStory = await saveStory(old, 'failed', [])
+  await db.exec(sql)
+
+  expect(await rows('select id, status, attempts, story_id from public.articles order by id')).toEqual([
+    { id: done, status: 'done', attempts: 0, story_id: doneStory },
+    { id: recent, status: 'pending', attempts: 0, story_id: null },
+    { id: old, status: 'failed', attempts: 0, story_id: oldStory },
+  ])
+  expect(await rows('select id from public.stories order by id')).toEqual([{ id: doneStory }, { id: oldStory }])
+  await saveStory(recent)
+})

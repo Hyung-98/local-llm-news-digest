@@ -12,6 +12,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 const SOURCE = fileURLToPath(new URL('../worker/schedule/', import.meta.url))
 const ENV = 'SUPABASE_URL=https://example.supabase.co\nSUPABASE_SECRET_KEY=sb_secret_test\nOLLAMA_MODEL=test\n'
 
+// 진짜처럼 bootstrap하면 등록되고 bootout하면 내려간다. FAIL에 적은 하위 명령은 실패한다.
+const FAKE_LAUNCHCTL = `#!/bin/sh
+echo "$@" >> "$FAKE_DIR/calls"
+case " $FAIL " in *" $1 "*) exit 5 ;; esac
+case "$1" in
+  bootstrap) touch "$FAKE_DIR/loaded" ;;
+  bootout) [ -f "$FAKE_DIR/loaded" ] && rm "$FAKE_DIR/loaded" ;;
+  print) [ -f "$FAKE_DIR/loaded" ] ;;
+esac
+`
+
 let base: string
 let home: string
 let root: string
@@ -32,11 +43,11 @@ function makeRepo(at: string) {
 }
 
 // uname과 launchctl을 가짜로 바꿔 Linux에서도 설치 흐름을 돌린다.
-function script(name: string, args: string[] = [], at = root) {
+function script(name: string, args: string[] = [], at = root, FAIL = '') {
   const PATH = `${join(base, 'bin')}:${dirname(process.execPath)}:/usr/bin:/bin`
   return spawnSync('bash', [join(at, 'worker/schedule', name), ...args], {
     encoding: 'utf8',
-    env: { PATH, HOME: home },
+    env: { PATH, HOME: home, FAKE_DIR: base, FAIL },
   })
 }
 
@@ -46,7 +57,8 @@ beforeEach(() => {
   root = join(base, 'my repo & <co>')
   calls = join(base, 'calls')
   write(join(base, 'bin/uname'), '#!/bin/sh\necho Darwin\n', 0o755)
-  write(join(base, 'bin/launchctl'), `#!/bin/sh\necho "$@" >> '${calls}'\n`, 0o755)
+  write(join(base, 'bin/launchctl'), FAKE_LAUNCHCTL, 0o755)
+  write(join(base, 'bin/sleep'), '#!/bin/sh\n', 0o755)
   makeRepo(root)
 })
 
@@ -107,6 +119,29 @@ describe('자동 실행 스크립트', () => {
 
     expect(script('uninstall.sh').status).toBe(0)
     expect(existsSync(plistPath())).toBe(false)
+  })
+
+  it('등록된 적이 없어도 제거는 성공한다', () => {
+    const { stdout, status } = script('uninstall.sh')
+    expect(status).toBe(0)
+    expect(stdout).toContain('제거했습니다')
+  })
+
+  it('launchd에서 내려가지 않으면 제거 실패를 알린다', () => {
+    write(join(root, '.env'), ENV)
+    script('install.sh')
+    const { stdout, stderr, status } = script('uninstall.sh', [], root, 'bootout')
+    expect(status).toBe(1)
+    expect(stderr).toContain('제거 실패')
+    expect(stdout).not.toContain('제거했습니다')
+  })
+
+  it('launchctl enable이 실패하면 한국어로 알린다', () => {
+    write(join(root, '.env'), ENV)
+    const { stderr, status } = script('install.sh', [], root, 'enable')
+    expect(status).toBe(1)
+    expect(stderr).toContain('설치 실패: ')
+    expect(readFileSync(calls, 'utf8')).not.toContain('bootstrap')
   })
 
   it('보호되는 폴더에 있으면 경고한다', () => {
