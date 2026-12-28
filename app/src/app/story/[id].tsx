@@ -1,0 +1,132 @@
+import { useCallback, useRef, useState } from 'react'
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native'
+import { useLocalSearchParams } from 'expo-router'
+import * as WebBrowser from 'expo-web-browser'
+import { AppText } from '@/components/app-text'
+import { FullScreenMessage, LoadError, Loading } from '@/components/load-state'
+import { fetchStory, type Link, type Story } from '@/lib/news'
+import { useTheme } from '@/lib/theme'
+import { useLoad } from '@/lib/use-load'
+import { SOURCE_NAME, sourceLabel, timeLabel } from '@/lib/view-model'
+
+const BASIS_LABEL: Record<Story['basis'], string | null> = {
+  body: null, excerpt: '발췌 기반', failed: '요약 실패',
+}
+
+export default function StoryScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>()
+  // Number()는 '1e3'이나 '0x10'도 받아들이므로 숫자만 있는지 먼저 본다.
+  if (!/^\d+$/.test(id)) return <NotFound />
+  return <LoadedStory key={id} id={Number(id)} />
+}
+
+function NotFound() {
+  return (
+    <FullScreenMessage>
+      <AppText style={styles.notFound}>소식을 찾을 수 없습니다</AppText>
+    </FullScreenMessage>
+  )
+}
+
+function LoadedStory({ id }: { id: number }) {
+  const load = useCallback(async () => {
+    const now = new Date()
+    return { story: await fetchStory(id), now }
+  }, [id])
+  const { data, error, loading, reload } = useLoad(load)
+
+  if (!data) {
+    if (!error || loading) return <Loading />
+    return <FullScreenMessage><LoadError centered error={error} onRetry={reload} /></FullScreenMessage>
+  }
+  if (!data.story) return <NotFound />
+  return <StoryDetail story={data.story} now={data.now} />
+}
+
+function StoryDetail({ story, now }: { story: Story; now: Date }) {
+  const basis = BASIS_LABEL[story.basis]
+  const meta = [sourceLabel(story.links), timeLabel(story.links[0], now)].filter(Boolean).join(' · ')
+  return (
+    <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+      {meta ? <AppText color="secondary" style={styles.meta}>{meta}</AppText> : null}
+      <AppText accessibilityRole="header" style={styles.title}>{story.titleKo}</AppText>
+      {basis && <AppText color="secondary" style={styles.basis}>{basis}</AppText>}
+      {story.lines.length > 0 && (
+        <View style={styles.lines}>
+          {story.lines.map((line, index) => (
+            <View key={index} style={styles.line}>
+              <AppText color="secondary" style={styles.lineText} accessibilityElementsHidden importantForAccessibility="no">•</AppText>
+              <AppText style={[styles.lineText, styles.lineBody]}>{line}</AppText>
+            </View>
+          ))}
+        </View>
+      )}
+      <Originals links={story.links} heading={story.titleKo} />
+    </ScrollView>
+  )
+}
+
+function Originals({ links, heading }: { links: Link[]; heading: string }) {
+  const theme = useTheme()
+  const opening = useRef(false)
+  const [failedUrl, setFailedUrl] = useState<string | null>(null)
+
+  const open = async (url: string) => {
+    // 브라우저가 떠 있을 때 또 열면 iOS가 거부하므로 연속으로 누른 것은 무시한다.
+    if (opening.current) return
+    opening.current = true
+    setFailedUrl(null)
+    try {
+      await WebBrowser.openBrowserAsync(url)
+    } catch {
+      setFailedUrl(url)
+    }
+    opening.current = false
+  }
+
+  return (
+    <View style={styles.originals}>
+      {links.map((link) => (
+        <View key={link.url}>
+          {/* 요약에 실패한 소식은 제목이 이미 원제다. */}
+          {link.titleOriginal !== heading && (
+            <>
+              <AppText color="secondary" style={styles.meta}>원제</AppText>
+              <AppText color="secondary" style={styles.original}>{link.titleOriginal}</AppText>
+            </>
+          )}
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => open(link.url)}
+            style={({ pressed }) => [styles.button, { backgroundColor: pressed ? theme.pressed : theme.fill }]}
+          >
+            <AppText color="accent" style={styles.buttonText}>{`${SOURCE_NAME[link.source]} 원문 보기`}</AppText>
+          </Pressable>
+          {failedUrl === link.url && (
+            <AppText accessibilityRole="alert" style={styles.openError}>원문을 열지 못했습니다</AppText>
+          )}
+        </View>
+      ))}
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  notFound: { fontSize: 17, lineHeight: 24, textAlign: 'center' },
+  content: { paddingHorizontal: 20, paddingTop: 8, paddingBottom: 40 },
+  meta: { fontSize: 13, lineHeight: 18 },
+  title: { fontSize: 24, lineHeight: 32, fontWeight: '700', marginTop: 6 },
+  basis: { fontSize: 15, lineHeight: 21, marginTop: 8 },
+  lines: { marginTop: 24, gap: 16 },
+  line: { flexDirection: 'row', gap: 10 },
+  lineText: { fontSize: 17, lineHeight: 27 },
+  lineBody: { flex: 1 },
+  originals: { marginTop: 36, gap: 24 },
+  original: { fontSize: 15, lineHeight: 21, marginTop: 2 },
+  button: {
+    marginTop: 12, minHeight: 48, paddingVertical: 12, paddingHorizontal: 16,
+    justifyContent: 'center', alignItems: 'center', borderRadius: 12, borderCurve: 'continuous',
+  },
+  buttonText: { fontSize: 17, lineHeight: 24, fontWeight: '600', textAlign: 'center' },
+  openError: { fontSize: 15, lineHeight: 21, marginTop: 8 },
+})

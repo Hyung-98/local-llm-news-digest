@@ -63,7 +63,7 @@ export function sourceLabel(links: Link[]): string {
 export function timeLabel(link: Link | undefined, now: Date): string {
   if (!link) return ''
   // 시각이 없는 피드는 날짜만 UTC 자정으로 들어온다.
-  if (!link.hasTime) return monthDay(link.publishedAt.slice(0, 10))
+  if (!link.hasTime) return monthDay(new Date(link.publishedAt).toISOString().slice(0, 10))
   const published = new Date(link.publishedAt)
   const elapsed = now.getTime() - published.getTime()
   if (elapsed < MINUTE_MS) return '방금'

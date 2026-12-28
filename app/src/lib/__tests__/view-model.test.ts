@@ -60,6 +60,8 @@ test('시각 표시', () => {
 test('hasTime이 false면 UTC 날짜만', () => {
   expect(timeLabel(link('2026-12-23T00:00:00Z', 'openai', false), now)).toBe('12월 23일')
   expect(timeLabel(link('2026-12-23T23:00:00Z', 'openai', false), now)).toBe('12월 23일')
+  expect(timeLabel(link('2026-12-23T09:00:00+09:00', 'openai', false), now)).toBe('12월 23일')
+  expect(timeLabel(link('2026-12-23T00:00:00+09:00', 'openai', false), now)).toBe('12월 22일')
 })
 
 test('미래 시각은 "방금"', () => {
@@ -83,6 +85,11 @@ test('수집 25시간 초과면 stale', () => {
   expect(banners(status({ lastCollectedAt: ago(24 * HOUR + 30 * MINUTE) }), 3, now)).toEqual([])
 })
 
+test('정확히 25시간이면 stale이 아니고, 1밀리초라도 넘으면 stale', () => {
+  expect(banners(status({ lastCollectedAt: ago(25 * HOUR) }), 3, now)).toEqual([])
+  expect(banners(status({ lastCollectedAt: ago(25 * HOUR + 1) }), 3, now)).toHaveLength(1)
+})
+
 test('수집 기록이 없으면 stale이나 empty를 띄우지 않는다', () => {
   expect(banners(status({ lastCollectedAt: null }), 0, now)).toEqual([])
 })
@@ -90,6 +97,13 @@ test('수집 기록이 없으면 stale이나 empty를 띄우지 않는다', () =
 test('대기 5건, worker 10분 전 → "요약 대기 5건 · 처리 중"', () => {
   expect(banners(status({ pendingCount: 5, workerLastSeenAt: ago(10 * MINUTE) }), 0, now))
     .toEqual([{ kind: 'pending', text: '요약 대기 5건 · 처리 중' }])
+})
+
+test('worker가 정확히 60분 전이면 "처리 중", 1밀리초라도 넘으면 아니다', () => {
+  expect(banners(status({ pendingCount: 5, workerLastSeenAt: ago(60 * MINUTE) }), 0, now)[0]?.text)
+    .toBe('요약 대기 5건 · 처리 중')
+  expect(banners(status({ pendingCount: 5, workerLastSeenAt: ago(60 * MINUTE + 1) }), 0, now)[0]?.text)
+    .toBe('요약 대기 5건 · 컴퓨터가 켜져 있는지 확인하세요')
 })
 
 test('대기 5건, worker 61분 전 또는 기록 없음 → "요약 대기 5건 · 컴퓨터가 켜져 있는지 확인하세요"', () => {
