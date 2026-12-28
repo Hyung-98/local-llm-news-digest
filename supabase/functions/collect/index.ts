@@ -5,8 +5,8 @@ export default {
   fetch: withSupabase({ auth: 'secret' }, async (_req, ctx) => {
     const db = ctx.supabaseAdmin
     const store: CollectStore = {
-      async hasArticles() {
-        const { data, error } = await db.from('articles').select('id').limit(1)
+      async hasArticles(source) {
+        const { data, error } = await db.from('articles').select('id').eq('source', source).limit(1)
         if (error) throw new Error(`articles read: ${error.message}`)
         return data.length > 0
       },
@@ -22,6 +22,7 @@ export default {
               published_at: r.publishedAt,
               has_time: r.hasTime,
               collected_on: r.collectedOn,
+              status: r.status,
             })),
             { onConflict: 'url', ignoreDuplicates: true },
           )

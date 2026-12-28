@@ -1,9 +1,11 @@
 import { kstDate } from '../_shared/dates.ts'
 import { FEEDS, parseFeed, type FeedItem, type Source } from '../_shared/feeds.ts'
 
+export type NewArticle = FeedItem & { collectedOn: string; status: 'pending' | 'skipped' }
+
 export interface CollectStore {
-  hasArticles(): Promise<boolean>
-  insertNew(rows: (FeedItem & { collectedOn: string })[]): Promise<number> // url 충돌은 무시
+  hasArticles(source: Source): Promise<boolean>
+  insertNew(rows: NewArticle[]): Promise<number> // url 충돌은 무시
   finish(r: { collectedAt: string | null; failedFeeds: Source[] }): Promise<void>
 }
 
@@ -19,7 +21,10 @@ async function readFeed(fetchFn: typeof fetch, source: Source): Promise<FeedItem
     signal: AbortSignal.timeout(TIMEOUT_MS),
   })
   if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  return parseFeed(source, await response.text())
+  const items = parseFeed(source, await response.text())
+  // 정상인 피드에는 늘 지난 글이 있다. 비어 있으면 피드 형식이 바뀐 것이다.
+  if (items.length === 0) throw new Error('no usable items')
+  return items
 }
 
 function isRecent(item: FeedItem, now: Date, windowMs: number): boolean {
@@ -32,12 +37,12 @@ function isRecent(item: FeedItem, now: Date, windowMs: number): boolean {
 
 export async function collect(d: { fetchFn: typeof fetch; store: CollectStore; now: Date }):
   Promise<{ inserted: number; failedFeeds: Source[] }> {
-  const windowMs = (await d.store.hasArticles()) ? WINDOW_MS : FIRST_WINDOW_MS
   const sources = Object.keys(FEEDS) as Source[]
+  const known = await Promise.all(sources.map((source) => d.store.hasArticles(source)))
   const results = await Promise.allSettled(sources.map((source) => readFeed(d.fetchFn, source)))
 
   const failedFeeds: Source[] = []
-  const rows = new Map<string, FeedItem & { collectedOn: string }>()
+  const rows = new Map<string, NewArticle>()
   const collectedOn = kstDate(d.now)
   results.forEach((result, i) => {
     if (result.status === 'rejected') {
@@ -47,7 +52,12 @@ export async function collect(d: { fetchFn: typeof fetch; store: CollectStore; n
       return
     }
     for (const item of result.value) {
-      if (isRecent(item, d.now, windowMs) && !rows.has(item.url)) rows.set(item.url, { ...item, collectedOn })
+      if (!isRecent(item, d.now, WINDOW_MS) || rows.has(item.url)) continue
+      // 처음 읽는 매체의 지난 글도 건너뜀으로 남겨 둔다. 그러지 않으면 다음 수집이 새 글로 가져온다.
+      const isNew = known[i] || isRecent(item, d.now, FIRST_WINDOW_MS)
+      rows.set(item.url, isNew
+        ? { ...item, collectedOn, status: 'pending' }
+        : { ...item, text: '', collectedOn, status: 'skipped' })
     }
   })
 

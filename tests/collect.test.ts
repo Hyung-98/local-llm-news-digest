@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
-import { collect, type CollectStore } from '../supabase/functions/collect/collect.ts'
+import { collect, type CollectStore, type NewArticle } from '../supabase/functions/collect/collect.ts'
 import { FEEDS, type Source } from '../supabase/functions/_shared/feeds.ts'
 
 const now = new Date('2026-12-27T20:30:00Z')
@@ -8,29 +8,51 @@ const hoursAgo = (hours: number) => new Date(now.getTime() - hours * HOUR)
 
 const item = (path: string, publishedAt: Date) =>
   `<item><title>${path}</title><link>https://example.com/${path}</link><pubDate>${publishedAt.toUTCString()}</pubDate></item>`
+// 저장 대상은 아니지만 피드가 정상임을 보여주는 오래된 글
+const STALE = item('stale', hoursAgo(30 * 24))
 const rss = (...items: string[]) => `<rss version="2.0"><channel>${items.join('')}</channel></rss>`
 
 function fakeFetch(feeds: Partial<Record<Source, string | Response | Error>>) {
   return vi.fn<typeof fetch>(async (input) => {
     const source = (Object.keys(FEEDS) as Source[]).find((s) => FEEDS[s] === input)!
-    const reply = feeds[source] ?? rss()
+    const reply = feeds[source] ?? rss(STALE)
     if (reply instanceof Error) throw reply
     return typeof reply === 'string' ? new Response(reply) : reply.clone()
   })
 }
 
-function fakeStore(hasArticles = false) {
+function fakeStore(known: Source[] = []) {
   return {
-    hasArticles: vi.fn<CollectStore['hasArticles']>(async () => hasArticles),
+    hasArticles: vi.fn<CollectStore['hasArticles']>(async (source) => known.includes(source)),
     insertNew: vi.fn<CollectStore['insertNew']>(async (rows) => rows.length),
     finish: vi.fn<CollectStore['finish']>(async () => {}),
   }
 }
 
+const ALL = Object.keys(FEEDS) as Source[]
+
+// url이 고유한 articles 테이블처럼 동작한다.
+function memoryStore() {
+  const saved = new Map<string, NewArticle>()
+  const store = {
+    hasArticles: async (source) => [...saved.values()].some((r) => r.source === source),
+    insertNew: async (rows) => {
+      const fresh = rows.filter((r) => !saved.has(r.url))
+      for (const row of fresh) saved.set(row.url, row)
+      return fresh.length
+    },
+    finish: async () => {},
+  } satisfies CollectStore
+  const statuses = () => Object.fromEntries([...saved.values()].map((r) => [new URL(r.url).pathname.slice(1), r.status]))
+  return { store, saved, statuses }
+}
+
 async function run(feeds: Parameters<typeof fakeFetch>[0], store = fakeStore()) {
   const result = await collect({ fetchFn: fakeFetch(feeds), store, now })
   const rows = store.insertNew.mock.calls.flatMap(([batch]) => batch)
-  return { result, rows, store, paths: rows.map((r) => new URL(r.url).pathname.slice(1)) }
+  const path = (r: NewArticle) => new URL(r.url).pathname.slice(1)
+  const paths = rows.filter((r) => r.status === 'pending').map(path)
+  return { result, rows, store, paths, skipped: rows.filter((r) => r.status === 'skipped').map(path) }
 }
 
 let warn: ReturnType<typeof vi.spyOn>
@@ -42,24 +64,38 @@ afterEach(() => {
 })
 
 describe('저장 대상', () => {
-  test('첫 실행은 48시간 이내만 저장', async () => {
-    const { paths, result } = await run({ mit: rss(item('in', hoursAgo(47)), item('out', hoursAgo(49))) })
+  test('저장된 기사가 없는 매체는 48시간 이내만 대기로, 7일 이내는 피드 글 없이 건너뜀으로 저장', async () => {
+    const { paths, skipped, rows, result } = await run({
+      mit: rss(item('in', hoursAgo(47)), item('old', hoursAgo(49)), item('out', hoursAgo(8 * 24))),
+    })
     expect(paths).toEqual(['in'])
-    expect(result).toEqual({ inserted: 1, failedFeeds: [] })
+    expect(skipped).toEqual(['old'])
+    expect(rows[1].text).toBe('')
+    expect(result).toEqual({ inserted: 2, failedFeeds: [] })
+  })
+
+  test('48시간 제한은 매체마다 따로 정한다', async () => {
+    const { paths, skipped } = await run(
+      { mit: rss(item('mit', hoursAgo(72))), openai: rss(item('openai', hoursAgo(72))) },
+      fakeStore(['mit']),
+    )
+    expect(paths).toEqual(['mit'])
+    expect(skipped).toEqual(['openai'])
   })
 
   test('이후 실행은 7일 이내만 저장', async () => {
     const { paths } = await run(
       { mit: rss(item('in', hoursAgo(6 * 24)), item('out', hoursAgo(8 * 24))) },
-      fakeStore(true),
+      fakeStore(ALL),
     )
     expect(paths).toEqual(['in'])
   })
 
   test('날짜만 있는 글은 그날의 끝을 기준으로 판단', async () => {
     const midnight = new Date('2026-12-25T00:00:00Z')
-    const { paths } = await run({ openai: rss(item('date-only', midnight)), mit: rss(item('timed', midnight)) })
+    const { paths, skipped } = await run({ openai: rss(item('date-only', midnight)), mit: rss(item('timed', midnight)) })
     expect(paths).toEqual(['date-only'])
+    expect(skipped).toEqual(['timed'])
   })
 
   test('24시간 넘게 미래인 글은 저장하지 않는다', async () => {
@@ -84,10 +120,37 @@ describe('저장 대상', () => {
   })
 
   test('삽입 건수는 저장소가 알려 준 값', async () => {
-    const store = fakeStore(true)
+    const store = fakeStore(ALL)
     store.insertNew.mockResolvedValue(0)
     const { result } = await run({ mit: rss(item('a', hoursAgo(1))) }, store)
     expect(result.inserted).toBe(0)
+  })
+})
+
+describe('연속 실행', () => {
+  test('같은 피드로 다시 실행하면 새로 넣는 기사가 없다', async () => {
+    const { store, statuses } = memoryStore()
+    const fetchFn = fakeFetch({
+      techcrunch: rss(item('tc-new', hoursAgo(5)), item('tc-old', hoursAgo(5 * 24))),
+      mit: rss(item('mit-old', hoursAgo(3 * 24))),
+      openai: rss(item('oa-date', new Date('2026-12-24T00:00:00Z'))),
+    })
+    await expect(collect({ fetchFn, store, now })).resolves.toMatchObject({ inserted: 4 })
+    const first = statuses()
+    expect(first).toEqual({ 'tc-new': 'pending', 'tc-old': 'skipped', 'mit-old': 'skipped', 'oa-date': 'skipped' })
+    await expect(collect({ fetchFn, store, now })).resolves.toMatchObject({ inserted: 0 })
+    const nextDay = new Date(now.getTime() + 24 * HOUR)
+    await expect(collect({ fetchFn, store, now: nextDay })).resolves.toMatchObject({ inserted: 0 })
+    expect(statuses()).toEqual(first)
+  })
+
+  test('첫 실행에서 실패한 매체는 다음 실행에서 48시간 제한을 받는다', async () => {
+    const { store, statuses } = memoryStore()
+    const techcrunch = rss(item('tc', hoursAgo(5)))
+    await collect({ fetchFn: fakeFetch({ techcrunch, mit: new Error('down') }), store, now })
+    const mit = rss(item('mit-new', hoursAgo(5)), item('mit-old', hoursAgo(4 * 24)))
+    await expect(collect({ fetchFn: fakeFetch({ techcrunch, mit }), store, now })).resolves.toMatchObject({ inserted: 2 })
+    expect(statuses()).toEqual({ tc: 'pending', 'mit-new': 'pending', 'mit-old': 'skipped' })
   })
 })
 
@@ -120,6 +183,15 @@ describe('피드 요청', () => {
     const { result } = await run({ openai: '<html><body>Blocked</body></html>' })
     expect(result.failedFeeds).toEqual(['openai'])
     expect(warn).toHaveBeenCalledWith('feed openai failed: not an RSS feed')
+  })
+
+  test.each([
+    ['항목이 없는', rss()],
+    ['쓸 수 있는 항목이 없는', rss('<item><title>제목만</title></item>')],
+  ])('%s 피드는 실패로 기록', async (_, xml) => {
+    const { result } = await run({ mit: xml })
+    expect(result.failedFeeds).toEqual(['mit'])
+    expect(warn).toHaveBeenCalledWith('feed mit failed: no usable items')
   })
 
   test('모두 실패하면 collectedAt은 null', async () => {
