@@ -4,12 +4,14 @@ import { useRouter } from 'expo-router'
 import { AppText } from '@/components/app-text'
 import { FullScreenMessage, LoadError, Loading } from '@/components/load-state'
 import { KindTabs } from '@/components/kind-tabs'
+import { ListenBar } from '@/components/listen-bar'
 import { StatusBanner } from '@/components/status-banner'
 import { StoryCard } from '@/components/story-card'
 import { fetchHome, type Kind } from '@/lib/news'
+import { useSpeech } from '@/lib/speech'
 import { useTheme } from '@/lib/theme'
 import { useLoad } from '@/lib/use-load'
-import { banners, groupByDay, headerLabel, KIND_NAME, todayCount } from '@/lib/view-model'
+import { banners, groupByDay, headerLabel, KIND_NAME, kstDate, todayCount } from '@/lib/view-model'
 
 export default function HomeScreen() {
   const router = useRouter()
@@ -18,6 +20,7 @@ export default function HomeScreen() {
   // 앱으로 돌아와 저절로 불러올 때는 새로고침 표시를 띄우지 않는다.
   const [requested, setRequested] = useState(false)
   const [kind, setKind] = useState<Kind>('news')
+  const speech = useSpeech()
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -41,11 +44,18 @@ export default function HomeScreen() {
   const { status } = data
   const stories = data.stories.filter((story) => story.kind === kind)
   const today = todayCount(stories, now)
+  const sections = groupByDay(stories, now)
+  const todays = sections.flatMap((s) => s.data).filter((story) => story.collectedOn === kstDate(now))
+  const changeKind = (next: Kind) => {
+    if (next !== kind) speech.stop()
+    setKind(next)
+  }
   const notices = banners(status, today, now, kind)
   return (
     <SectionList
       testID="home-list"
-      sections={groupByDay(stories, now)}
+      sections={sections}
+      extraData={speech.speaking}
       keyExtractor={(story) => String(story.id)}
       contentInsetAdjustmentBehavior="automatic"
       contentContainerStyle={styles.content}
@@ -55,7 +65,7 @@ export default function HomeScreen() {
       }
       ListHeaderComponent={
         <View style={styles.header}>
-          <KindTabs value={kind} onChange={setKind} />
+          <KindTabs value={kind} onChange={changeKind} />
           <View style={styles.top}>
             <AppText color="secondary" style={styles.updated}>{headerLabel(status, today, now)}</AppText>
             {/* 웹에는 당겨서 새로고침이 없다. */}
@@ -70,6 +80,7 @@ export default function HomeScreen() {
               </Pressable>
             )}
           </View>
+          <ListenBar speech={speech} stories={todays} label={`오늘 ${KIND_NAME[kind]} 듣기`} background="surface" />
           {error && <LoadError error={error} onRetry={refresh} />}
           {notices.map((banner) => <StatusBanner key={banner.kind} banner={banner} />)}
         </View>
@@ -84,6 +95,7 @@ export default function HomeScreen() {
         <StoryCard
           story={item}
           now={now}
+          speaking={speech.speaking?.id === item.id}
           first={index === 0}
           last={index === section.data.length - 1}
           onPress={() => router.push({ pathname: '/story/[id]', params: { id: String(item.id) } })}

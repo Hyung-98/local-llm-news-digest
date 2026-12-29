@@ -3,9 +3,11 @@ import { Platform, Pressable, ScrollView, StyleSheet, View, type PressableProps 
 import { useLocalSearchParams } from 'expo-router'
 import * as WebBrowser from 'expo-web-browser'
 import { AppText } from '@/components/app-text'
+import { ListenBar } from '@/components/listen-bar'
 import { FullScreenMessage, LoadError, Loading } from '@/components/load-state'
 import { fetchStory, type Link, type Story } from '@/lib/news'
 import { safariUrl } from '@/lib/safari'
+import { useSpeech } from '@/lib/speech'
 import { useTheme } from '@/lib/theme'
 import { useLoad } from '@/lib/use-load'
 import { basisLabel, metaLabel, SOURCE_NAME } from '@/lib/view-model'
@@ -38,6 +40,7 @@ function LoadedStory({ id }: { id: number }) {
 }
 
 function StoryDetail({ story, now }: { story: Story; now: Date }) {
+  const speech = useSpeech()
   const basis = basisLabel(story.basis)
   const meta = metaLabel(story.links, now)
   return (
@@ -45,6 +48,9 @@ function StoryDetail({ story, now }: { story: Story; now: Date }) {
       {meta ? <AppText color="secondary" style={styles.meta}>{meta}</AppText> : null}
       <AppText accessibilityRole="header" style={styles.title}>{story.titleKo}</AppText>
       {basis ? <AppText color="secondary" style={styles.basis}>{basis}</AppText> : null}
+      <View style={styles.listen}>
+        <ListenBar speech={speech} stories={[story]} label="듣기" background="fill" />
+      </View>
       {story.lines.length > 0 && (
         <View style={styles.lines}>
           {story.lines.map((line, index) => (
@@ -128,6 +134,7 @@ const styles = StyleSheet.create({
   meta: { fontSize: 13, lineHeight: 18 },
   title: { fontSize: 24, lineHeight: 32, fontWeight: '700', marginTop: 6 },
   basis: { fontSize: 15, lineHeight: 21, marginTop: 8 },
+  listen: { marginTop: 12 },
   lines: { marginTop: 24, gap: 16 },
   line: { flexDirection: 'row', gap: 10 },
   lineText: { fontSize: 17, lineHeight: 27 },
