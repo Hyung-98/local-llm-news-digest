@@ -9,9 +9,16 @@ import type { PendingArticle, Store } from './store.ts'
 import { summarize, type Summary } from './summarize.ts'
 
 const MAX_ATTEMPTS = 3
+const MAX_LOG_TITLE = 80
 export const MIN_TEXT = 40 // 이보다 짧으면 모델이 지어낼 수밖에 없다
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+// 로그에서 기사를 알아볼 수 있게 매체와 원제를 붙인다. 한 줄을 넘지 않게 한다.
+function nameOf(a: PendingArticle): string {
+  const title = a.title.replace(/\s+/g, ' ').trim()
+  return `기사 ${a.id} [${a.source}] ${title.length > MAX_LOG_TITLE ? `${clip(title, MAX_LOG_TITLE)}…` : title}`
+}
 
 export async function run(d: {
   store: Store
@@ -69,9 +76,12 @@ export async function run(d: {
   // 멈춰야 하면 이유를, 이 기사만 넘어가면 되면 null을 돌려준다.
   async function modelFailed(a: PendingArticle, kind: Kind, error: unknown): Promise<string | null> {
     const reason = await modelProblem(error)
-    if (reason !== null) return reason
+    if (reason !== null) {
+      log(`${nameOf(a)} 처리 중 멈춤. 실패로 세지 않는다`)
+      return reason
+    }
     take(a, kind)
-    log(`기사 ${a.id} 처리 실패: ${messageOf(error)}`)
+    log(`${nameOf(a)} 처리 실패(${a.attempts + 1}/${MAX_ATTEMPTS}): ${messageOf(error)}`)
     if ((await store.addAttempt(a.id)) >= MAX_ATTEMPTS) await saveFailed(a, kind)
     return null
   }
@@ -79,7 +89,7 @@ export async function run(d: {
   for (const article of plan.process) {
     const { text, basis } = await load(article.url, article.feedText)
     if (text.trim().length < MIN_TEXT) {
-      log(`기사 ${article.id} 처리 실패: 읽을 수 있는 글이 없다`)
+      log(`${nameOf(article)} 처리 실패: 읽을 수 있는 글이 없다`)
       const kind = defaultKind(article.source)
       if (hasRoom(used, article.collectedOn, kind)) {
         take(article, kind)

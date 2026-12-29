@@ -48,6 +48,30 @@ const go = (store: Store, gen: Generate, over: Partial<Parameters<typeof run>[0]
   run({ store, gen, probe: healthy, model: 'm', load, now: NOW, ...over })
 
 describe('run', () => {
+  test('실패하면 어느 기사가 몇 번째 실패인지 로그에 남긴다', async () => {
+    const log = vi.fn()
+    const m = memory([article(1, { title: `Long\n title ${'x'.repeat(200)}`, attempts: 1 }), article(2)])
+    const broken: Generate = async () => { throw new SyntaxError('잘린 답') }
+    await go(m.store, broken, { log })
+    expect(log.mock.calls.map(([line]) => line)).toEqual([
+      `기사 1 [techcrunch] ${`Long title ${'x'.repeat(200)}`.slice(0, 80)}… 처리 실패(2/3): JSON 형식이어야 한다`,
+      '기사 2 [techcrunch] Title 2 처리 실패(1/3): JSON 형식이어야 한다',
+    ])
+  })
+
+  test('모델 문제로 멈추면 어느 기사를 처리하다 멈췄는지 로그에 남긴다', async () => {
+    const log = vi.fn()
+    const off: Generate = async () => { throw new LlmUnavailableError('꺼짐') }
+    await go(memory([article(1), article(2)]).store, off, { log })
+    expect(log.mock.calls).toEqual([['기사 1 [techcrunch] Title 1 처리 중 멈춤. 실패로 세지 않는다']])
+  })
+
+  test('읽을 글이 없는 기사도 이름을 남긴다', async () => {
+    const log = vi.fn()
+    await go(memory([article(1)]).store, model(), { log, load: async () => ({ text: '', basis: 'excerpt' }) })
+    expect(log.mock.calls).toEqual([['기사 1 [techcrunch] Title 1 처리 실패: 읽을 수 있는 글이 없다']])
+  })
+
   test('새 사건은 요약을 저장', async () => {
     const m = memory([article(1)])
     await expect(go(m.store, model())).resolves.toEqual({ done: 1, attached: 0, failed: 0, stopped: false })

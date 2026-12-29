@@ -111,7 +111,7 @@ open -e .env
 launchctl print gui/$UID/local.ai-news-worker
 ```
 
-로그를 본다. 실행할 때마다 결과가 남는다. `Ollama를 쓸 수 없어 중단`이 있으면 뒤에 적힌 이유를 확인한다.
+로그를 본다. 실행할 때마다 결과가 남는다. `Ollama를 쓸 수 없어 중단`이 있으면 뒤에 적힌 이유를 확인한다. 요약이 막힌 기사는 번호, 매체, 원제와 함께 `처리 실패(2/3)`처럼 몇 번째 실패인지 남는다.
 
 ```sh
 tail -n 20 worker/worker.log
